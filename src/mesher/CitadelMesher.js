@@ -4,6 +4,12 @@ import { keyOf, parseKey } from '../world/GridStore.js';
 import { safeMergeGeometries } from './OrganicDeformer.js';
 import { appendOrganicWallParts, disposeCellGroup } from './OrganicWallBuilder.js';
 import { appendRoofConnectorParts } from './RoofConnectorBuilder.js';
+import { cloneGlbAsset } from '../props/PropFactory.js';
+
+const cellFaceHash = (gx, gz, idx) => {
+  const n = Math.sin(gx * 127.1 + gz * 311.7 + idx * 74.7) * 43758.5453;
+  return n - Math.floor(n);
+};
 
 export function createStarterCitadelEntries() {
   const cell = (x, y, z, colorId = 0, mode = 'auto') => [keyOf(x, y, z), { colorId, mode, propType: null, rot: 0 }];
@@ -35,12 +41,13 @@ export function createStarterCitadelEntries() {
  * decorative auto-balconies) and RoofConnectorBuilder (unified seamless connected roofs & watchtowers).
  */
 export class CitadelMesher {
-  constructor({ engine, store, materials, juice = null, getTerrainHeight = null }) {
+  constructor({ engine, store, materials, juice = null, getTerrainHeight = null, assets = null }) {
     this.engine = engine;
     this.store = store;
     this.materials = materials;
     this.juice = juice;
     this.getTerrainHeight = getTerrainHeight;
+    this.assets = assets;
     this._animateChanges = false;
 
     this.group = new THREE.Group();
@@ -52,6 +59,9 @@ export class CitadelMesher {
     this._onUpdateListeners = new Set();
 
     this._unsubStore = this.store.onChange((dirtyKeys) => this.rebuildDirty(dirtyKeys, this._animateChanges));
+    this._unsubQuality = this.engine.qualityManager.onChange(() => {
+      this.rebuildDirty(Array.from(this.store.keys()), false);
+    });
   }
 
   onUpdate(fn) {
@@ -144,7 +154,31 @@ export class CitadelMesher {
 
     emitBucket(buckets, false);
     emitBucket(decorBuckets, true);
+    this._appendGroundWallIvyGlb(group, gx, gy, gz, neighbors);
     return group;
+  }
+
+  _appendGroundWallIvyGlb(group, gx, gy, gz, neighbors) {
+    if (gy !== 0 || this.engine.qualityManager.tier !== 'HIGH') return;
+    const ivyTemplate = this.assets?.models?.wallIvy;
+    if (!ivyTemplate) return;
+
+    const faces = [
+      [!neighbors.hasS, 0, 0.88, Math.PI],
+      [!neighbors.hasN, 0, -0.88, 0],
+      [!neighbors.hasE, 0.88, 0, -Math.PI / 2],
+      [!neighbors.hasW, -0.88, 0, Math.PI / 2]
+    ];
+    faces.forEach(([open, dx, dz, rotY], idx) => {
+      if (!open || cellFaceHash(gx, gz, idx) < 0.72) return;
+      const ivy = cloneGlbAsset(ivyTemplate, [], null, 'wallIvy', {
+        scale: 0.76,
+        rotY,
+        castShadow: false
+      });
+      ivy.position.set(dx, 0.02, dz);
+      group.add(ivy);
+    });
   }
 
   _refreshHitMeshes() {
@@ -158,6 +192,7 @@ export class CitadelMesher {
 
   dispose() {
     this._unsubStore?.();
+    this._unsubQuality?.();
     this._unsubMaterials?.();
     this._cellGroups.forEach((grp) => {
       this.group.remove(grp);

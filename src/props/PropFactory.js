@@ -7,54 +7,77 @@ const MODEL_KEY_MAP = {
   windmill: 'windmill',
   stone_well: 'well',
   well: 'well',
-  oak_tree: 'oakTree',
-  oakTree: 'oakTree',
+  fountain: 'fountain',
+  cart: 'cart',
+  barrels: 'barrels',
   lantern: 'lantern',
   banner: 'banner',
-  cart: 'cart',
-  fountain: 'fountain'
+  curvedFence: 'curvedFence',
+  stoneBridge: 'stoneBridge',
+  oak_tree: 'oakTree',
+  oakTree: 'oakTree',
+  cypressTree: 'cypressTree',
+  bushMeadow: 'bushMeadow',
+  mossyBoulder: 'mossyBoulder',
+  shorelineReeds: 'shorelineReeds',
+  alpaca: 'alpaca',
+  duckFamily: 'duckFamily',
+  connectorGarden: 'connectorGarden',
+  gateArchway: 'gateArchway',
+  wallIvy: 'wallIvy'
 };
 
 const pushPart = (buckets, key, geo) => { (buckets[key] ||= []).push(geo); };
 const placed = (geo, x, y, z) => { geo.translate(x, y, z); return geo; };
 
 /**
- * Clones a loaded .glb model, normalizes it via THREE.Box3 to fit CELL = 2.0 with bottom on y = 0,
- * and enables shadows.
+ * Clones a loaded .glb model at its authored CELL = 2.0 scale (without force-squashing),
+ * sets shadow/sharedGlb/ignoreRaycast flags, and binds any embedded AnimationMixer clips.
  */
-function cloneNormalizedGlb(template, propType, rotSteps = 0) {
+export function cloneGlbAsset(template, animations = [], materials = null, modelKey = '', opts = {}) {
   const wrapper = new THREE.Group();
   const model = template.clone(true);
+  const scale = opts.scale ?? 1.0;
+
+  model.scale.setScalar(scale);
   model.updateMatrixWorld(true);
 
-  const box1 = new THREE.Box3().setFromObject(model);
-  const size = box1.getSize(new THREE.Vector3());
-  const maxHoriz = Math.max(size.x, size.z, 0.001);
-  const maxH = Math.max(size.y, 0.001);
-  const scale = Math.min((CELL * 0.96) / maxHoriz, (CELL * 2.35) / maxH);
-
-  model.scale.multiplyScalar(scale);
-  model.updateMatrixWorld(true);
-
-  const box2 = new THREE.Box3().setFromObject(model);
-  const center2 = box2.getCenter(new THREE.Vector3());
-  model.position.x -= center2.x;
-  model.position.z -= center2.z;
-  model.position.y -= box2.min.y;
+  const box = new THREE.Box3().setFromObject(model);
+  if (Math.abs(box.min.y) > 0.02) {
+    model.position.y -= box.min.y;
+  }
 
   model.traverse((obj) => {
-    if (propType === 'windmill' && /blade|rotor|sail|fan|wing/i.test(obj.name || '')) {
-      obj.userData.isWindmillRotor = true;
-    }
     if (!obj.isMesh) return;
-    obj.castShadow = true;
-    obj.receiveShadow = true;
+    obj.castShadow = opts.castShadow ?? true;
+    obj.receiveShadow = opts.receiveShadow ?? true;
+    obj.userData.sharedGlb = true;
+    if (opts.ignoreRaycast !== false) obj.userData.ignoreRaycast = true;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.forEach((m) => { if (m && 'flatShading' in m) m.flatShading = false; });
   });
 
+  if (animations && animations.length > 0) {
+    const mixer = new THREE.AnimationMixer(model);
+    animations.forEach((clip) => mixer.clipAction(clip).play());
+    wrapper.userData.mixer = mixer;
+  }
+
+  if (modelKey === 'lantern' && materials) {
+    const bulbGeo = new THREE.SphereGeometry(0.11, 10, 8);
+    const bulb = new THREE.Mesh(bulbGeo, materials.get('lanternGlow'));
+    bulb.position.set(0, 1.38 * scale, -0.34 * scale);
+    bulb.userData.ignoreRaycast = true;
+    wrapper.add(bulb);
+  }
+
   wrapper.add(model);
-  wrapper.rotation.y = ((rotSteps % 4) + 4) % 4 * (Math.PI / 2);
+  if (opts.rotY !== undefined) {
+    wrapper.rotation.y = opts.rotY;
+  } else {
+    const rotSteps = opts.rotSteps ?? 0;
+    wrapper.rotation.y = ((rotSteps % 4) + 4) % 4 * (Math.PI / 2);
+  }
   return wrapper;
 }
 
@@ -168,14 +191,20 @@ function mergeIntoGroup(group, buckets, materials) {
 }
 
 /**
- * Instantiates a prop: prioritizes loaded .glb from AssetManager (normalized to CELL = 2 via Box3),
+ * Instantiates a prop: prioritizes loaded .glb from AssetManager at native authored scale,
  * falling back seamlessly to procedural geometry when the .glb file is absent.
  */
-export function createPropInstance(propType, colorId, materials, rotSteps = 0, assets = null) {
+export function createPropInstance(propType, colorId, materials, rotSteps = 0, assets = null, opts = {}) {
   const modelKey = MODEL_KEY_MAP[propType] || propType;
   const loadedModel = assets?.models?.[modelKey] || null;
   if (loadedModel) {
-    return cloneNormalizedGlb(loadedModel, modelKey, rotSteps);
+    return cloneGlbAsset(
+      loadedModel,
+      assets?.animations?.[modelKey] || [],
+      materials,
+      modelKey,
+      { rotSteps, ...opts }
+    );
   }
 
   const buckets = {};
@@ -198,6 +227,6 @@ export function createPropInstance(propType, colorId, materials, rotSteps = 0, a
     group.add(rotor);
   }
 
-  group.rotation.y = ((rotSteps % 4) + 4) % 4 * (Math.PI / 2);
+  group.rotation.y = opts.rotY ?? (((rotSteps % 4) + 4) % 4 * (Math.PI / 2));
   return group;
 }

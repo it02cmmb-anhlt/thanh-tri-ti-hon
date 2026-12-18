@@ -286,5 +286,7 @@ export function appendOrganicWallParts(buckets, decorBuckets, gx, gy, gz, cellDa
  */
 export function disposeCellGroup(group) {
   if (!group) return;
-  group.traverse((obj) => { if (obj.isMesh && obj.geometry) obj.geometry.dispose(); });
+  group.traverse((obj) => {
+    if (obj.isMesh && obj.geometry && !obj.userData?.sharedGlb) obj.geometry.dispose();
+  });
 }

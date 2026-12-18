@@ -99,6 +99,14 @@ export class Engine {
     }
   }
 
+  renderNow() {
+    if (this.qualityManager.getProfile().usePostFX) {
+      this.postFX.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
   isActive() {
     return this._rafId !== null;
   }

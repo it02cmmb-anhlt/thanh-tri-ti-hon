@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { CozySoundEngine as BaseSoundEngine } from '../fx/CozySoundEngine.js';
+import { ACTIVE_LOAD_KEYS, MODEL_MANIFEST } from './ModelManifest.js';
 import {
   configureSmoothTexture,
   createCobblestoneCanvases,
@@ -29,15 +30,7 @@ export const ASSET_MANIFEST = {
   hdri: {
     goldenHour: 'assets/hdri/golden_hour_1k.hdr'
   },
-  models: {
-    lantern: 'assets/models/lantern.glb',
-    banner: 'assets/models/banner-red.glb',
-    cart: 'assets/models/cart.glb',
-    fountain: 'assets/models/fountain-round.glb',
-    windmill: 'assets/models/windmill.glb',
-    well: 'assets/models/well.glb',
-    oakTree: 'assets/models/tree_oak.glb'
-  },
+  models: MODEL_MANIFEST,
   sounds: {
     stoneTap: 'assets/sounds/impactSoft_medium_001.ogg',
     woodTap: 'assets/sounds/impactWood_medium_000.ogg',
@@ -82,28 +75,54 @@ export class AssetManager {
     this.textures = {};
     this.normalMaps = {};
     this.models = {};
+    this.animations = {};
     this.envMap = null;
   }
 
-  async loadAll(quality = 'HIGH') {
+  async loadAll(quality = 'HIGH', onProgress = null) {
+    const texEntries = Object.entries(ASSET_MANIFEST.textures);
+    const modelKeys = ACTIVE_LOAD_KEYS[quality] || ACTIVE_LOAD_KEYS.HIGH;
+    const total = texEntries.length + modelKeys.length + (quality === 'HIGH' ? 1 : 0);
+    let loaded = 0;
+
+    const tick = (label) => {
+      loaded += 1;
+      if (onProgress) onProgress(Math.min(1, loaded / Math.max(1, total)), label);
+    };
+
     await Promise.all(
-      Object.entries(ASSET_MANIFEST.textures).map(async ([key, relPath]) => {
+      texEntries.map(async ([key, relPath]) => {
         const isRepeat = key !== 'matcapClay' && key !== 'foliageAtlas';
         await this._loadTextureSafe(key, relPath, isRepeat);
+        tick(key);
       })
     );
 
     if (quality === 'HIGH') {
       this.envMap = await this._loadHdriSafe(ASSET_MANIFEST.hdri.goldenHour);
+      tick('goldenHour');
     }
 
     await Promise.all(
-      Object.entries(ASSET_MANIFEST.models).map(async ([key, relPath]) => {
-        this.models[key] = await this._loadGlbSafe(relPath);
+      modelKeys.map(async (key) => {
+        const res = await this._loadGlbSafe(MODEL_MANIFEST[key]);
+        this.models[key] = res?.scene || null;
+        this.animations[key] = res?.animations || [];
+        tick(key);
       })
     );
 
     return this;
+  }
+
+  async loadModel(key) {
+    if (this.models[key]) return { scene: this.models[key], animations: this.animations[key] || [] };
+    const relPath = MODEL_MANIFEST[key];
+    if (!relPath) return null;
+    const res = await this._loadGlbSafe(relPath);
+    this.models[key] = res?.scene || null;
+    this.animations[key] = res?.animations || [];
+    return res;
   }
 
   async _loadTextureSafe(key, relPath, repeat) {
@@ -206,12 +225,21 @@ export class AssetManager {
   }
 
   async _loadGlbSafe(relPath) {
+    if (!relPath) return null;
     const res = await fetchBinaryIfPresent(relPath);
     if (!res) return null;
     try {
       const buf = await res.arrayBuffer();
       const gltf = await new Promise((resolve, reject) => this.gltfLoader.parse(buf, '', resolve, reject));
-      return gltf.scene;
+      gltf.scene.traverse((obj) => {
+        if (!obj.isMesh) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        obj.userData.sharedGlb = true;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => { if (m && 'flatShading' in m) m.flatShading = false; });
+      });
+      return { scene: gltf.scene, animations: gltf.animations || [] };
     } catch {
       return null;
     }

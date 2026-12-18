@@ -22,6 +22,8 @@ export class JuiceSystem {
 
     this._bounces = new Map();
     this._windmillRotors = [];
+    this._mixers = [];
+    this._ambientUpdaters = [];
     this._dummy = new THREE.Object3D();
     this._activeDustCount = 0;
     this._fireflyOpacity = 0;
@@ -130,6 +132,16 @@ export class JuiceSystem {
     if (this._windmillRotors.length > 0) this.engine.requestRender();
   }
 
+  setAnimationMixers(mixers) {
+    this._mixers = mixers || [];
+    if (this._mixers.length > 0) this.engine.requestRender();
+  }
+
+  setAmbientUpdaters(updaters) {
+    this._ambientUpdaters = updaters || [];
+    if (this._ambientUpdaters.length > 0) this.engine.requestRender();
+  }
+
   setTimeOfDay(t) {
     const clamped = THREE.MathUtils.clamp(t, 0, 1);
     const nightAlpha = THREE.MathUtils.smoothstep(clamped, 0.62, 0.96);
@@ -214,6 +226,20 @@ export class JuiceSystem {
       }
     }
 
+    if (this._mixers.length > 0) {
+      busy = true;
+      for (let i = 0; i < this._mixers.length; i++) {
+        this._mixers[i].update(dt);
+      }
+    }
+
+    if (this._ambientUpdaters.length > 0) {
+      busy = true;
+      for (let i = 0; i < this._ambientUpdaters.length; i++) {
+        this._ambientUpdaters[i](dt, elapsed);
+      }
+    }
+
     return busy;
   }
 
@@ -226,5 +252,7 @@ export class JuiceSystem {
     this._fireflyMat.dispose();
     this._bounces.clear();
     this._windmillRotors = [];
+    this._mixers = [];
+    this._ambientUpdaters = [];
   }
 }

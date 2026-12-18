@@ -12,6 +12,7 @@ import { AutoDecorations } from './world/AutoDecorations.js';
 import { JuiceSystem } from './fx/JuiceSystem.js';
 import { HudUI } from './io/HudUI.js';
 import { GlbStudio } from './io/GlbStudio.js';
+import { PhotoAndShare, tryLoadSharedUrl } from './io/PhotoAndShare.js';
 
 function cardinalNormal(n) {
   const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
@@ -20,14 +21,27 @@ function cardinalNormal(n) {
   return { dx: 0, dy: 0, dz: n.z >= 0 ? 1 : -1 };
 }
 
+function setLoadingProgress(pct, statusText) {
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  const fillEl = document.getElementById('loading-bar-fill');
+  const pctEl = document.getElementById('loading-pct');
+  const statusEl = document.getElementById('loading-status');
+  if (fillEl) fillEl.style.width = `${clamped}%`;
+  if (pctEl) pctEl.textContent = `${clamped}%`;
+  if (statusEl && statusText) statusEl.textContent = statusText;
+}
+
 function hideLoadingScreen() {
   const el = document.getElementById('loading-screen');
   if (!el) return;
   el.classList.add('fade-out');
-  window.setTimeout(() => el.remove(), 380);
+  window.setTimeout(() => el.remove(), 480);
 }
 
 async function bootstrap() {
+  const startTime = performance.now();
+  setLoadingProgress(12, 'Đang khởi tạo đồ họa 3D...');
+
   const container = document.getElementById('canvas-container');
   const qualityManager = new QualityManager();
   const engine = new Engine({ container, qualityManager });
@@ -39,25 +53,31 @@ async function bootstrap() {
     sound.unlockAndPreload();
   }, { once: true });
 
-  await assets.loadAll(qualityManager.tier);
+  await assets.loadAll(qualityManager.tier, (ratio) => {
+    setLoadingProgress(15 + ratio * 57, 'Đang tải chất liệu & mô hình...');
+  });
+
+  setLoadingProgress(85, 'Đang dựng đảo thảo nguyên & thành trì...');
 
   const environment = new Environment(engine, assets);
   const materials = new MaterialLibrary(engine, qualityManager, assets);
   const juice = new JuiceSystem(engine);
   const store = new GridStore();
-  const mesher = new CitadelMesher({ engine, store, materials, juice, getTerrainHeight });
+  const mesher = new CitadelMesher({ engine, store, materials, juice, getTerrainHeight, assets });
   const decorations = new AutoDecorations({ engine, store, materials, juice, getTerrainHeight, assets });
 
   store.onChange(() => environment.syncWithStore(store));
 
   let hud = null;
   let studio = null;
+  let photoShare = null;
 
   function placeCell(gx, gy, gz) {
     if (gy < 0 || gy >= MAX_HEIGHT || !isBuildableCell(gx, gz) || store.has(gx, gy, gz)) return;
     const mode = hud.state.toolMode === 'wall' ? 'wall' : 'auto';
     const payload = { colorId: hud.state.colorId, mode, propType: null, rot: 0 };
     if (store.setCell(gx, gy, gz, payload)) {
+      photoShare?.markUserInteracted();
       juice.spawnDustBurst(gridToWorld(gx, gy, gz), false);
       sound.playBuild(gy, 'stone');
     }
@@ -65,6 +85,7 @@ async function bootstrap() {
 
   function removeCell(gx, gy, gz) {
     if (store.deleteCell(gx, gy, gz)) {
+      photoShare?.markUserInteracted();
       juice.spawnDustBurst(gridToWorld(gx, gy, gz), true);
       sound.playDemolish();
     }
@@ -107,13 +128,34 @@ async function bootstrap() {
     onToast: (msg) => hud.showToast(msg)
   });
 
-  mesher.ensureStarterCitadel();
+  const loadedFromShare = tryLoadSharedUrl(store);
+  if (loadedFromShare) {
+    mesher._animateChanges = true;
+    hud.showToast('🏝️ Đã mở tòa thành được chia sẻ!');
+  } else {
+    mesher.ensureStarterCitadel();
+  }
+
+  photoShare = new PhotoAndShare({
+    engine,
+    store,
+    sound,
+    onToast: (msg) => hud.showToast(msg),
+    onCloseSettings: () => hud.setSettingsOpen(false)
+  });
+
   environment.syncWithStore(store);
   decorations.syncWithStore();
   engine.requestRender();
+
+  setLoadingProgress(100, 'Sẵn sàng!');
+  const elapsed = performance.now() - startTime;
+  const minDelay = Math.max(0, 750 - elapsed);
+  await new Promise((resolve) => window.setTimeout(resolve, minDelay));
+  await new Promise((resolve) => window.requestAnimationFrame(resolve));
   hideLoadingScreen();
 
-  window.__citadel = { engine, assets, environment, qualityManager, materials, store, mesher, decorations, juice, sound, hud, studio, input };
+  window.__citadel = { engine, assets, environment, qualityManager, materials, store, mesher, decorations, juice, sound, hud, studio, photoShare, input };
 }
 
 bootstrap();

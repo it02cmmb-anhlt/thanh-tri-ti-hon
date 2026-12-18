@@ -4,16 +4,54 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Thành Trì Tí Hon — Cozy Citadel Builder</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #313b54; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    #loading-screen {
+      position: fixed; inset: 0; z-index: 60;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 38%, #f4b792 0%, #5b6a88 55%, #24344c 100%);
+      transition: opacity 0.45s ease, transform 0.45s ease;
+    }
+    #loading-screen.fade-out { opacity: 0; pointer-events: none; transform: scale(1.02); }
+    .loading-card {
+      width: min(320px, calc(100vw - 40px));
+      padding: 1.5rem 1.65rem;
+      border-radius: 1.5rem;
+      background: rgba(20, 26, 38, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 20px 48px rgba(10, 14, 24, 0.42);
+      color: #fffaf2;
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.45rem;
+    }
+  </style>
 </head>
 <body>
   <div id="canvas-container"></div>
 
   <!-- Màn hình chờ nạp tài nguyên lúc vào game -->
   <div id="loading-screen" class="loading-screen" role="status" aria-live="polite">
-    <div class="glass-panel loading-card">
-      <div class="loading-icon" aria-hidden="true">🏰</div>
+    <div class="loading-card">
+      <div class="loading-icon" aria-hidden="true">
+        <svg class="loading-svg" viewBox="0 0 64 64" width="54" height="54" fill="none">
+          <path d="M18 54V28h28v26H18Z" fill="#EFE4D2" stroke="#D8C6AA" stroke-width="2"/>
+          <path d="M14 28L32 10L50 28H14Z" fill="#D57355" stroke="#B65539" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M27 54V41a5 5 0 0 1 10 0v13H27Z" fill="#6F513E"/>
+          <circle cx="32" cy="22" r="3" fill="#FBE3B5"/>
+          <path d="M32 10V4l7 3-7 3Z" fill="#F4C76C"/>
+        </svg>
+      </div>
       <div class="loading-title">Thành Trì Tí Hon</div>
-      <div class="loading-sub">Đang chuẩn bị đảo thảo nguyên...</div>
+      <div class="loading-subtitle">Cozy Citadel Builder</div>
+      <div class="loading-bar-track" aria-hidden="true">
+        <div id="loading-bar-fill" class="loading-bar-fill" style="width: 8%;"></div>
+      </div>
+      <div class="loading-meta">
+        <span id="loading-status" class="loading-sub">Đang khởi tạo hòn đảo...</span>
+        <span id="loading-pct" class="loading-pct">8%</span>
+      </div>
+      <div class="loading-hint">Chạm để xây • Nhấn giữ hoặc chuột phải để phá • Mở ⚙️ để đổi Nhà / Tường</div>
     </div>
   </div>
 
@@ -79,12 +117,44 @@
             </div>
           </div>
 
+          <div class="settings-section">
+            <span class="section-label">Ô lưu đảo</span>
+            <div class="slot-grid-3" role="group" aria-label="Chọn ô lưu hòn đảo">
+              <button id="slot-0" type="button" class="touch-btn slot-btn active">Đảo 1</button>
+              <button id="slot-1" type="button" class="touch-btn slot-btn">Đảo 2</button>
+              <button id="slot-2" type="button" class="touch-btn slot-btn">Đảo 3</button>
+            </div>
+          </div>
+
+          <div id="cozy-quest-card" class="cozy-quest-card">
+            <div class="quest-head">
+              <span class="section-label">Cảm hứng hôm nay</span>
+              <span id="cozy-quest-count" class="quest-count">0/4</span>
+            </div>
+            <div id="cozy-quest-text" class="quest-text">Gợi ý: Xây tháp canh cao 4 tầng</div>
+          </div>
+
+          <div class="settings-grid-2">
+            <button id="btn-photo-mode" type="button" class="touch-btn">📸 Chụp ảnh</button>
+            <button id="btn-share-url" type="button" class="touch-btn">🔗 Chia sẻ</button>
+          </div>
+
           <button id="btn-export-glb" type="button" class="touch-btn indigo-btn full-btn">⬇️ Xuất Tòa Thành (.GLB)</button>
         </section>
       </div>
     </header>
 
     <div id="toast-msg" class="glass-panel toast-msg" role="status" aria-live="polite"></div>
+
+    <div id="photo-bar" class="glass-panel photo-bar hidden" role="toolbar" aria-label="Chế độ chụp ảnh">
+      <button id="btn-capture-png" type="button" class="touch-btn active-build">📸 Lưu Bưu Thiếp</button>
+      <button id="btn-exit-photo" type="button" class="touch-btn">✖️ Thoát</button>
+    </div>
+
+    <div id="onboarding-pill" class="glass-panel onboarding-pill hidden">
+      <span>Chạm để xây • Giữ hoặc chuột phải để phá • ⚙️ để đổi Nhà/Tường</span>
+      <button id="btn-dismiss-onboarding" type="button" class="dismiss-btn" aria-label="Đóng hướng dẫn">✕</button>
+    </div>
 
     <!-- Cạnh dưới: chỉ hiển thị khay chọn màu tường Pastel -->
     <footer class="hud-bottom">

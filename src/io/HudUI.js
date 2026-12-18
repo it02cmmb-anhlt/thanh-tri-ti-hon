@@ -51,7 +51,8 @@ export class HudUI {
       btnModeAuto: q('btn-mode-auto'),
       btnModeWall: q('btn-mode-wall'),
       btnModeDemolish: q('btn-mode-demolish'),
-      btnUndo: q('btn-undo')
+      btnUndo: q('btn-undo'),
+      slotBtns: [q('slot-0'), q('slot-1'), q('slot-2')]
     };
   }
 
@@ -152,6 +153,17 @@ export class HudUI {
       if (this.store.undo()) this.showToast('↩️ Đã hoàn tác');
     });
 
+    this.el.slotBtns?.forEach((btn, idx) => {
+      btn?.addEventListener('click', () => {
+        this.sound?.playUiClick();
+        if (this.store.getSlot() === idx) return;
+        const hadData = this.store.switchSlot(idx);
+        if (!hadData) this.mesher.resetToStarter({ recordUndo: false });
+        this._syncSlots();
+        this.showToast(`🏝️ Đã chuyển sang Đảo ${idx + 1}`);
+      });
+    });
+
     this._onKeyDown = (e) => {
       if (e.key === 'Escape' && this.state.settingsOpen) {
         this.setSettingsOpen(false);
@@ -183,6 +195,7 @@ export class HudUI {
     this._syncGpuStatus(!this.engine.isActive());
     this._syncAudioButtons(Boolean(this.sound?.isMuted()));
     this._syncToolMode();
+    this._syncSlots();
     this.setSettingsOpen(false);
     this.applyTimeOfDay(this.environment.getTimeOfDay());
     if (this.el.statInfo) this.el.statInfo.textContent = `Khối: ${this.store.size}`;
@@ -197,6 +210,11 @@ export class HudUI {
     if (!this.el.gpuStatus) return;
     this.el.gpuStatus.textContent = isIdle ? '💤 GPU Nghỉ' : '⚡ Đang vẽ';
     this.el.gpuStatus.classList.toggle('is-idle', isIdle);
+  }
+
+  _syncSlots() {
+    const active = this.store.getSlot();
+    this.el.slotBtns?.forEach((btn, idx) => btn?.classList.toggle('active', idx === active));
   }
 
   _syncToolMode() {

@@ -1,6 +1,7 @@
 import { MAX_HEIGHT, PALETTES, isBuildableCell } from '../core/constants.js';
 
 export const STORAGE_KEY = 'citadel_v2_save';
+const SLOT_KEYS = [STORAGE_KEY, 'citadel_v2_save_slot1', 'citadel_v2_save_slot2'];
 const SAVE_VERSION = 2;
 const MAX_UNDO = 30;
 
@@ -47,10 +48,25 @@ function collectWithNeighbors(keys) {
  */
 export class GridStore {
   constructor(storageKey = STORAGE_KEY) {
+    this.slotIndex = Math.max(0, SLOT_KEYS.indexOf(storageKey));
     this.storageKey = storageKey;
     this._cells = new Map();
     this._undoStack = [];
     this._listeners = new Set();
+  }
+
+  getSlot() {
+    return this.slotIndex;
+  }
+
+  switchSlot(slotIndex) {
+    const nextIdx = Math.max(0, Math.min(SLOT_KEYS.length - 1, slotIndex));
+    if (nextIdx === this.slotIndex) return true;
+    this.save();
+    this.slotIndex = nextIdx;
+    this.storageKey = SLOT_KEYS[nextIdx];
+    this._undoStack = [];
+    return this.load();
   }
 
   get size() {
