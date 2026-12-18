@@ -1,0 +1,203 @@
+import * as THREE from 'three';
+import { CELL } from '../core/constants.js';
+import { safeMergeGeometries } from '../mesher/OrganicDeformer.js';
+import { createWitchHatSpireGeometry } from '../mesher/RoofConnectorBuilder.js';
+
+const MODEL_KEY_MAP = {
+  windmill: 'windmill',
+  stone_well: 'well',
+  well: 'well',
+  oak_tree: 'oakTree',
+  oakTree: 'oakTree',
+  lantern: 'lantern',
+  banner: 'banner',
+  cart: 'cart',
+  fountain: 'fountain'
+};
+
+const pushPart = (buckets, key, geo) => { (buckets[key] ||= []).push(geo); };
+const placed = (geo, x, y, z) => { geo.translate(x, y, z); return geo; };
+
+/**
+ * Clones a loaded .glb model, normalizes it via THREE.Box3 to fit CELL = 2.0 with bottom on y = 0,
+ * and enables shadows.
+ */
+function cloneNormalizedGlb(template, propType, rotSteps = 0) {
+  const wrapper = new THREE.Group();
+  const model = template.clone(true);
+  model.updateMatrixWorld(true);
+
+  const box1 = new THREE.Box3().setFromObject(model);
+  const size = box1.getSize(new THREE.Vector3());
+  const maxHoriz = Math.max(size.x, size.z, 0.001);
+  const maxH = Math.max(size.y, 0.001);
+  const scale = Math.min((CELL * 0.96) / maxHoriz, (CELL * 2.35) / maxH);
+
+  model.scale.multiplyScalar(scale);
+  model.updateMatrixWorld(true);
+
+  const box2 = new THREE.Box3().setFromObject(model);
+  const center2 = box2.getCenter(new THREE.Vector3());
+  model.position.x -= center2.x;
+  model.position.z -= center2.z;
+  model.position.y -= box2.min.y;
+
+  model.traverse((obj) => {
+    if (propType === 'windmill' && /blade|rotor|sail|fan|wing/i.test(obj.name || '')) {
+      obj.userData.isWindmillRotor = true;
+    }
+    if (!obj.isMesh) return;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    mats.forEach((m) => { if (m && 'flatShading' in m) m.flatShading = false; });
+  });
+
+  wrapper.add(model);
+  wrapper.rotation.y = ((rotSteps % 4) + 4) % 4 * (Math.PI / 2);
+  return wrapper;
+}
+
+function appendSymmetricGableRoof(buckets, roofKey, width, span, height, yBase) {
+  const halfSpan = span * 0.5;
+  const slopeLen = Math.hypot(halfSpan, height);
+  const pitch = Math.atan2(height, halfSpan);
+  const tilt = -(Math.PI * 0.5 - pitch);
+
+  for (let side = 0; side < 2; side++) {
+    const plate = new THREE.BoxGeometry(width, slopeLen, 0.09);
+    plate.rotateX(tilt);
+    plate.translate(0, height * 0.5, halfSpan * 0.5);
+    if (side === 1) plate.rotateY(Math.PI);
+    pushPart(buckets, roofKey, placed(plate, 0, yBase, 0));
+  }
+  const ridge = new THREE.CylinderGeometry(0.075, 0.075, width + 0.08, 12);
+  ridge.rotateZ(Math.PI / 2);
+  pushPart(buckets, 'darkWood', placed(ridge, 0, yBase + height + 0.02, 0));
+}
+
+function appendWindmillParts(buckets, rotorBuckets, colorId) {
+  pushPart(buckets, 'foundation', placed(new THREE.CylinderGeometry(1.16, 1.28, 0.32, 24), 0, 0.12, 0));
+  pushPart(buckets, `wall:${colorId}`, placed(new THREE.CylinderGeometry(0.84, 1.12, 1.56, 24), 0, 0.86, 0));
+  pushPart(buckets, `trim:${colorId}`, placed(new THREE.CylinderGeometry(0.68, 0.84, 1.52, 24), 0, 2.38, 0));
+  pushPart(buckets, `roof:${colorId}`, placed(createWitchHatSpireGeometry(0.96, 1.32), 0, 3.12, 0));
+  pushPart(buckets, 'darkWood', placed(new THREE.BoxGeometry(0.46, 0.76, 0.14), 0, 0.56, 1.02));
+  pushPart(buckets, 'windowGlow', placed(new THREE.BoxGeometry(0.28, 0.36, 0.12), 0, 1.98, 0.79));
+
+  const axle = new THREE.CylinderGeometry(0.1, 0.1, 0.42, 12);
+  axle.rotateX(Math.PI / 2);
+  pushPart(rotorBuckets, 'darkWood', axle);
+
+  for (let i = 0; i < 4; i++) {
+    const angle = (i / 4) * Math.PI * 2;
+    const spar = new THREE.BoxGeometry(0.085, 2.02, 0.085);
+    spar.translate(0, 1.02, 0); spar.rotateZ(angle);
+    pushPart(rotorBuckets, 'darkWood', spar);
+    const sail = new THREE.BoxGeometry(0.46, 1.48, 0.028);
+    sail.rotateY(0.16); sail.translate(0.24, 1.18, 0.03); sail.rotateZ(angle);
+    pushPart(rotorBuckets, 'sailCloth', sail);
+  }
+}
+
+function appendStoneWellParts(buckets, colorId) {
+  pushPart(buckets, `wall:${colorId}`, placed(new THREE.CylinderGeometry(0.66, 0.74, 0.68, 22), 0, 0.34, 0));
+  const rim = new THREE.TorusGeometry(0.66, 0.08, 10, 24);
+  rim.rotateX(Math.PI / 2);
+  pushPart(buckets, `trim:${colorId}`, placed(rim, 0, 0.68, 0));
+  const water = new THREE.CircleGeometry(0.59, 20);
+  water.rotateX(-Math.PI / 2);
+  pushPart(buckets, 'wellWater', placed(water, 0, 0.69, 0));
+
+  [-0.56, 0.56].forEach((px) => pushPart(buckets, 'darkWood', placed(new THREE.CylinderGeometry(0.06, 0.072, 1.28, 10), px, 0.96, 0)));
+  const roller = new THREE.CylinderGeometry(0.065, 0.065, 1.2, 10);
+  roller.rotateZ(Math.PI / 2);
+  pushPart(buckets, 'oak', placed(roller, 0, 1.32, 0));
+  pushPart(buckets, 'iron', placed(new THREE.CylinderGeometry(0.015, 0.015, 0.32, 6), 0, 1.14, 0));
+  pushPart(buckets, 'oak', placed(new THREE.CylinderGeometry(0.11, 0.085, 0.22, 12), 0, 0.94, 0));
+  appendSymmetricGableRoof(buckets, `roof:${colorId}`, 1.54, 1.24, 0.56, 1.5);
+}
+
+function appendOakTreeParts(buckets) {
+  pushPart(buckets, 'darkWood', placed(new THREE.CylinderGeometry(0.2, 0.38, 1.48, 14), 0, 0.72, 0));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    const root = new THREE.CylinderGeometry(0.07, 0.14, 0.52, 8);
+    root.rotateZ(0.65); root.rotateY(a);
+    pushPart(buckets, 'darkWood', placed(root, Math.cos(a) * 0.26, 0.14, Math.sin(a) * 0.26));
+  }
+  const puffs = [
+    [0, 1.92, 0, 0.96, 'foliage'], [0.54, 1.62, 0.36, 0.7, 'foliageLight'],
+    [-0.54, 1.66, -0.3, 0.74, 'foliageLight'], [0.24, 2.42, -0.22, 0.66, 'foliage'],
+    [-0.24, 1.58, 0.52, 0.64, 'foliage'], [0.12, 2.68, 0.18, 0.46, 'foliageLight']
+  ];
+  puffs.forEach(([x, y, z, r, mat]) => {
+    const crown = new THREE.SphereGeometry(r, 16, 14);
+    crown.scale(1.04, 0.84, 1.04);
+    pushPart(buckets, mat, placed(crown, x, y, z));
+  });
+}
+
+function appendFountainParts(buckets, colorId) {
+  pushPart(buckets, `trim:${colorId}`, placed(new THREE.CylinderGeometry(0.86, 0.92, 0.42, 22), 0, 0.21, 0));
+  const basin = new THREE.CircleGeometry(0.76, 20);
+  basin.rotateX(-Math.PI / 2);
+  pushPart(buckets, 'wellWater', placed(basin, 0, 0.43, 0));
+  pushPart(buckets, `trim:${colorId}`, placed(new THREE.CylinderGeometry(0.18, 0.26, 0.86, 14), 0, 0.62, 0));
+  pushPart(buckets, `trim:${colorId}`, placed(new THREE.CylinderGeometry(0.46, 0.22, 0.18, 16), 0, 1.02, 0));
+}
+
+function appendCartParts(buckets) {
+  pushPart(buckets, 'oak', placed(new THREE.BoxGeometry(1.16, 0.34, 0.72), 0, 0.52, 0));
+  [-0.4, 0.4].forEach((wz) => {
+    const wheel = new THREE.CylinderGeometry(0.28, 0.28, 0.08, 14);
+    wheel.rotateX(Math.PI / 2);
+    pushPart(buckets, 'darkWood', placed(wheel, 0, 0.28, wz));
+  });
+  [-0.24, 0.24].forEach((hz) => pushPart(buckets, 'darkWood', placed(new THREE.BoxGeometry(0.68, 0.07, 0.07), 0.84, 0.46, hz)));
+}
+
+function mergeIntoGroup(group, buckets, materials) {
+  Object.entries(buckets).forEach(([matKey, geos]) => {
+    const merged = safeMergeGeometries(geos);
+    if (!merged) return;
+    const mesh = new THREE.Mesh(merged, materials.get(matKey));
+    mesh.castShadow = matKey !== 'windowGlow' && matKey !== 'lanternGlow' && matKey !== 'wellWater';
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  });
+}
+
+/**
+ * Instantiates a prop: prioritizes loaded .glb from AssetManager (normalized to CELL = 2 via Box3),
+ * falling back seamlessly to procedural geometry when the .glb file is absent.
+ */
+export function createPropInstance(propType, colorId, materials, rotSteps = 0, assets = null) {
+  const modelKey = MODEL_KEY_MAP[propType] || propType;
+  const loadedModel = assets?.models?.[modelKey] || null;
+  if (loadedModel) {
+    return cloneNormalizedGlb(loadedModel, modelKey, rotSteps);
+  }
+
+  const buckets = {};
+  const rotorBuckets = {};
+  if (modelKey === 'windmill') appendWindmillParts(buckets, rotorBuckets, colorId);
+  else if (modelKey === 'well') appendStoneWellParts(buckets, colorId);
+  else if (modelKey === 'fountain') appendFountainParts(buckets, colorId);
+  else if (modelKey === 'cart') appendCartParts(buckets);
+  else appendOakTreeParts(buckets);
+
+  const group = new THREE.Group();
+  mergeIntoGroup(group, buckets, materials);
+
+  if (modelKey === 'windmill') {
+    const rotor = new THREE.Group();
+    rotor.name = 'windmill_rotor';
+    rotor.userData.isWindmillRotor = true;
+    rotor.position.set(0, 2.74, 0.8);
+    mergeIntoGroup(rotor, rotorBuckets, materials);
+    group.add(rotor);
+  }
+
+  group.rotation.y = ((rotSteps % 4) + 4) % 4 * (Math.PI / 2);
+  return group;
+}

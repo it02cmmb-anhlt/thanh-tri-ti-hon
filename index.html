@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Thành Trì Tí Hon — Cozy Citadel Builder</title>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Màn hình chờ nạp tài nguyên lúc vào game -->
+  <div id="loading-screen" class="loading-screen" role="status" aria-live="polite">
+    <div class="glass-panel loading-card">
+      <div class="loading-icon" aria-hidden="true">🏰</div>
+      <div class="loading-title">Thành Trì Tí Hon</div>
+      <div class="loading-sub">Đang chuẩn bị đảo thảo nguyên...</div>
+    </div>
+  </div>
+
+  <!-- Vòng tròn tiến trình nhấn giữ 380ms để xóa khối -->
+  <div id="longpress-ring" aria-hidden="true">
+    <svg viewBox="0 0 58 58" class="ring-svg">
+      <circle cx="29" cy="29" r="23" class="ring-track" />
+      <circle id="longpress-progress" cx="29" cy="29" r="23" class="ring-progress"
+        stroke-dasharray="144.5" stroke-dashoffset="144.5"
+        transform="rotate(-90 29 29)" />
+    </svg>
+  </div>
+
+  <!-- Giao diện tối giản: nút Loa + Cài đặt ở góc trên và khay chọn màu ở cạnh dưới -->
+  <div id="hud-root" class="hud-root">
+    <header class="hud-top-minimal">
+      <div class="settings-wrap">
+        <div class="top-icon-bar">
+          <button id="btn-top-sound" type="button" class="glass-panel settings-trigger" aria-label="Bật hoặc tắt âm thanh" title="Bật/tắt âm thanh">
+            🔊
+          </button>
+          <button id="btn-settings" type="button" class="glass-panel settings-trigger" aria-label="Mở cài đặt" aria-expanded="false" aria-controls="settings-panel">
+            ⚙️
+          </button>
+        </div>
+
+        <section id="settings-panel" class="glass-panel settings-panel hidden" aria-label="Bảng cài đặt">
+          <div class="settings-head">
+            <div class="brand-row">
+              <span aria-hidden="true">🏰</span>
+              <span class="brand-title">Thành Trì Tí Hon</span>
+            </div>
+            <div class="meta-row">
+              <span id="gpu-status" class="gpu-badge is-idle">💤 GPU Nghỉ</span>
+              <span id="stat-info" class="stat-text">Khối: 0</span>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <span class="section-label">Thao tác</span>
+            <div class="settings-grid-2">
+              <button id="btn-mode-auto" type="button" class="touch-btn active-build">🏠 Xây Nhà</button>
+              <button id="btn-mode-wall" type="button" class="touch-btn">🧱 Xây Tường</button>
+              <button id="btn-mode-demolish" type="button" class="touch-btn">🔨 Phá</button>
+              <button id="btn-undo" type="button" class="touch-btn">↩️ Hoàn tác</button>
+            </div>
+            <button id="btn-starter" type="button" class="touch-btn full-btn">🏰 Mẫu Thành</button>
+          </div>
+
+          <div class="settings-section">
+            <div class="time-head">
+              <span class="section-label">Thời gian</span>
+              <span class="time-readout"><span id="time-icon" aria-hidden="true">🌅</span> <span id="time-label">Hoàng hôn</span></span>
+            </div>
+            <input id="time-slider" type="range" min="0" max="100" value="50" class="time-slider full-slider" aria-label="Thời gian trong ngày" />
+          </div>
+
+          <div class="settings-section">
+            <span class="section-label">Đồ họa &amp; Âm thanh</span>
+            <div class="settings-grid-2">
+              <button id="btn-quality" type="button" class="touch-btn amber-btn">✨ Ultra MSAA</button>
+              <button id="btn-audio" type="button" class="touch-btn">🔊 Âm thanh</button>
+            </div>
+          </div>
+
+          <button id="btn-export-glb" type="button" class="touch-btn indigo-btn full-btn">⬇️ Xuất Tòa Thành (.GLB)</button>
+        </section>
+      </div>
+    </header>
+
+    <div id="toast-msg" class="glass-panel toast-msg" role="status" aria-live="polite"></div>
+
+    <!-- Cạnh dưới: chỉ hiển thị khay chọn màu tường Pastel -->
+    <footer class="hud-bottom">
+      <div class="glass-panel palette-dock">
+        <div id="palette-bar" class="palette-bar" role="group" aria-label="5 màu tường Pastel"></div>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
