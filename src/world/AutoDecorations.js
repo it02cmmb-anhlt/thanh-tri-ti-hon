@@ -3,12 +3,16 @@ import { CELL, WATER_LEVEL } from '../core/constants.js';
 import { parseKey } from './GridStore.js';
 import { createPropInstance } from '../props/PropFactory.js';
 
+const MODEL_ALIAS = { stone_well: 'well', oak_tree: 'oakTree' };
+const PROCEDURAL_ALLOWED = new Set(['windmill', 'stone_well', 'oak_tree', 'fountain', 'cart', 'woodenJetty']);
+
 const DECOR_SPOTS = [
   // Key village landmarks
   { type: 'windmill', x: -8.6, z: -3.2, rotY: 0.7, scale: 1.05, clearance: 2.5 },
   { type: 'stone_well', x: 5.8, z: 3.0, rotY: -0.4, scale: 0.92, clearance: 2.0 },
   { type: 'fountain', x: -2.4, z: 7.6, rotY: 0.0, scale: 0.95, clearance: 2.2 },
   { type: 'stoneBridge', x: 9.8, z: 4.8, rotY: -0.55, scale: 1.05, clearance: 2.4 },
+  { type: 'woodenJetty', x: 5.55, z: 13.99, rotY: Math.atan2(5.55, 13.99), scale: 1.0, clearance: 2.3, anim: 'boat', fixedY: WATER_LEVEL + 0.24 },
   { type: 'cart', x: -6.2, z: -6.2, rotY: 0.85, scale: 0.95, clearance: 2.0 },
   { type: 'barrels', x: -6.8, z: -0.4, rotY: 1.2, scale: 0.95, clearance: 1.7 },
   { type: 'connectorGarden', x: 7.4, z: -2.2, rotY: -0.85, scale: 0.92, clearance: 2.2, highOnly: true },
@@ -29,7 +33,7 @@ const DECOR_SPOTS = [
   { type: 'oak_tree', x: -1.6, z: -8.8, rotY: -1.2, scale: 0.94, clearance: 2.2 },
   { type: 'oak_tree', x: 3.6, z: 8.6, rotY: 0.9, scale: 0.96, clearance: 2.2 },
   { type: 'cypressTree', x: -9.8, z: -6.2, rotY: 0.5, scale: 0.96, clearance: 1.7 },
-  { type: 'cypressTree', x: 8.8, z: -1.8, rotY: 1.4, scale: 1.04, clearance: 1.7 },
+  { type: 'cypressTree', x: 9.8, z: -2.8, rotY: 1.4, scale: 1.04, clearance: 1.7 },
   { type: 'cypressTree', x: 7.4, z: -7.8, rotY: 2.3, scale: 0.92, clearance: 1.7 },
   { type: 'cypressTree', x: -9.8, z: 5.8, rotY: -0.8, scale: 1.0, clearance: 1.7 },
   { type: 'bushMeadow', x: -5.2, z: 6.2, rotY: 0.2, scale: 0.92, clearance: 1.5 },
@@ -40,7 +44,7 @@ const DECOR_SPOTS = [
 
   // Living creatures
   { type: 'alpaca', x: -7.4, z: 3.4, rotY: 0.65, scale: 0.92, clearance: 1.9, anim: 'alpaca' },
-  { type: 'duckFamily', x: 16.5, z: 0, rotY: 0, scale: 0.95, clearance: 0, anim: 'duck', fixedY: WATER_LEVEL - 0.03 }
+  { type: 'duckFamily', x: 17.8, z: 0, rotY: 0, scale: 0.95, clearance: 0, anim: 'duck', fixedY: WATER_LEVEL - 0.03 }
 ];
 
 /**
@@ -70,8 +74,10 @@ export class AutoDecorations {
 
   _buildAll() {
     DECOR_SPOTS.forEach((spot) => {
-      if (spot.highOnly && !this.assets?.models?.[spot.type]) return;
-      if (!this.assets?.models?.[spot.type] && !['windmill', 'stone_well', 'oak_tree', 'fountain', 'cart'].includes(spot.type)) {
+      const modelKey = MODEL_ALIAS[spot.type] || spot.type;
+      const hasModel = Boolean(this.assets?.models?.[modelKey]);
+      if (spot.highOnly && !hasModel) return;
+      if (!hasModel && !PROCEDURAL_ALLOWED.has(spot.type)) {
         return;
       }
 
@@ -85,9 +91,11 @@ export class AutoDecorations {
       obj.position.set(spot.x, baseY, spot.z);
 
       let rotor = null;
+      let boat = null;
       obj.traverse((child) => {
-        if (child.isMesh) child.userData.ignoreRaycast = true;
+        if (child.isMesh || child.isSprite) child.userData.ignoreRaycast = true;
         if (child.userData?.isWindmillRotor) rotor = child;
+        if (child.userData?.isBobbingBoat) boat = child;
       });
 
       const mixer = obj.userData?.mixer || null;
@@ -98,8 +106,17 @@ export class AutoDecorations {
           obj.rotation.x = Math.sin(elapsed * 1.15) * 0.055;
           obj.rotation.y = spot.rotY + Math.sin(elapsed * 0.45) * 0.14;
         };
+      } else if (spot.anim === 'boat' && boat) {
+        const boatBaseY = boat.position.y;
+        const boatBaseRotY = boat.rotation.y;
+        ambientUpdater = (_dt, elapsed) => {
+          boat.position.y = boatBaseY + Math.sin(elapsed * 1.7) * 0.032;
+          boat.rotation.z = Math.sin(elapsed * 1.35) * 0.055;
+          boat.rotation.x = Math.cos(elapsed * 1.15) * 0.035;
+          boat.rotation.y = boatBaseRotY + Math.sin(elapsed * 0.55) * 0.03;
+        };
       } else if (spot.anim === 'duck') {
-        const swimRadius = 16.5;
+        const swimRadius = 17.8;
         ambientUpdater = (_dt, elapsed) => {
           const theta = elapsed * 0.11;
           const x = Math.cos(theta) * swimRadius;
@@ -163,7 +180,7 @@ export class AutoDecorations {
     this._items.forEach((item) => {
       if (item.mixer) {
         item.mixer.stopAllAction();
-        item.mixer.uncacheRoot(item.group);
+        item.mixer.uncacheRoot(item.mixer.getRoot());
       }
       item.group.traverse((o) => {
         if (o.isMesh && o.geometry && !o.userData?.sharedGlb) o.geometry.dispose();

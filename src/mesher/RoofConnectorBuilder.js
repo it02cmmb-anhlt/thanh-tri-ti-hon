@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { CELL, LEVEL_H } from '../core/constants.js';
 import { createCellShape } from './OrganicWallBuilder.js';
+import {
+  appendRampartDetails,
+  appendRoofChimney,
+  appendRoofDormer,
+  appendRoofEavesBrackets,
+  appendSpireDetails
+} from './RoofDetailBuilder.js';
 
 const WALL_HALF = 0.94;
 const EAVES_OVERHANG = 0.16;
@@ -36,43 +43,45 @@ function createWavingBannerGeometry(length = 0.84, height = 0.3) {
   return geo;
 }
 
-function appendWatchtowerSpire(buckets, gx, gz, colorId) {
+function appendWatchtowerSpire(buckets, decorBuckets, gx, gz, colorId, isHigh) {
   const y0 = LEVEL_H;
   pushPart(buckets, `trim:${colorId}`, placed(new THREE.CylinderGeometry(1.06, 0.98, 0.44, 24), 0, y0 + 0.22, 0));
   for (const ry of [y0 + 0.04, y0 + 0.42]) {
     const ring = new THREE.TorusGeometry(1.03, 0.055, 8, 24);
     ring.rotateX(Math.PI / 2);
-    pushPart(buckets, 'darkWood', placed(ring, 0, ry, 0));
+    pushPart(decorBuckets, 'darkWood', placed(ring, 0, ry, 0));
   }
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     const corbel = new THREE.BoxGeometry(0.11, 0.26, 0.24);
     corbel.rotateX(0.35); corbel.rotateY(a);
-    pushPart(buckets, 'darkWood', placed(corbel, Math.sin(a) * 0.96, y0 - 0.04, Math.cos(a) * 0.96));
+    pushPart(decorBuckets, 'darkWood', placed(corbel, Math.sin(a) * 0.96, y0 - 0.04, Math.cos(a) * 0.96));
     const stud = new THREE.BoxGeometry(0.08, 0.42, 0.08);
     stud.rotateY(a);
-    pushPart(buckets, 'darkWood', placed(stud, Math.sin(a) * 1.03, y0 + 0.22, Math.cos(a) * 1.03));
+    pushPart(decorBuckets, 'darkWood', placed(stud, Math.sin(a) * 1.03, y0 + 0.22, Math.cos(a) * 1.03));
   }
   for (const a of [0, Math.PI]) {
     const win = new THREE.BoxGeometry(0.22, 0.24, 0.08);
     win.rotateY(a);
-    pushPart(buckets, 'windowGlow', placed(win, Math.sin(a) * 1.03, y0 + 0.23, Math.cos(a) * 1.03));
+    pushPart(decorBuckets, 'windowGlow', placed(win, Math.sin(a) * 1.03, y0 + 0.23, Math.cos(a) * 1.03));
   }
   const spireH = 2.25 + (Math.abs(gx * 7 + gz * 13) % 4) * 0.1;
   pushPart(buckets, `roof:${colorId}`, placed(createWitchHatSpireGeometry(1.34, spireH), 0, y0 + 0.42, 0));
 
   const tipY = y0 + 0.42 + spireH;
-  pushPart(buckets, 'copper', placed(new THREE.ConeGeometry(0.1, 0.24, 12), 0, tipY + 0.06, 0));
-  pushPart(buckets, 'copper', placed(new THREE.CylinderGeometry(0.022, 0.03, 0.78, 8), 0, tipY + 0.48, 0));
+  pushPart(decorBuckets, 'copper', placed(new THREE.ConeGeometry(0.1, 0.24, 12), 0, tipY + 0.06, 0));
+  pushPart(decorBuckets, 'copper', placed(new THREE.CylinderGeometry(0.022, 0.03, 0.78, 8), 0, tipY + 0.48, 0));
   const flag = createWavingBannerGeometry(0.84, 0.3);
   flag.rotateY(((gx + gz) % 3) * 0.22);
-  pushPart(buckets, 'banner', placed(flag, 0.02, tipY + 0.74, 0));
+  pushPart(decorBuckets, 'banner', placed(flag, 0.02, tipY + 0.74, 0));
+
+  appendSpireDetails(decorBuckets, `trim:${colorId}`, `roof:${colorId}`, gx, gz, y0, spireH, isHigh);
 }
 
 /**
  * Builds an open flat-topped castle rampart walkway with curved parapet & rounded battlements (no roof).
  */
-function appendRampartWallTop(buckets, colorId, neighbors) {
+function appendRampartWallTop(buckets, decorBuckets, gx, gy, gz, colorId, neighbors, isHigh) {
   const { hasN, hasS, hasE, hasW } = neighbors;
   const y0 = LEVEL_H, inset = 0.86;
 
@@ -112,14 +121,22 @@ function appendRampartWallTop(buckets, colorId, neighbors) {
       while (acc + (len - d) >= 0.56) {
         d += 0.56 - acc;
         const t = d / len;
+        const mx = p0.x + dx * t, mz = p0.z + dz * t;
         const merlon = new THREE.CylinderGeometry(0.11, 0.12, 0.22, 10);
         merlon.scale(1.25, 1.0, 0.85); merlon.rotateY(yaw);
-        pushPart(buckets, `trim:${colorId}`, placed(merlon, p0.x + dx * t, y0 + 0.44, p0.z + dz * t));
+        pushPart(decorBuckets, `trim:${colorId}`, placed(merlon, mx, y0 + 0.44, mz));
+        if (isHigh) {
+          const cap = new THREE.CylinderGeometry(0.095, 0.12, 0.06, 10);
+          cap.scale(1.32, 1.0, 0.92); cap.rotateY(yaw);
+          pushPart(decorBuckets, `trim:${colorId}`, placed(cap, mx, y0 + 0.57, mz));
+        }
         acc = 0;
       }
       acc += len - d;
     }
   });
+
+  appendRampartDetails(decorBuckets, `trim:${colorId}`, gx, gy, gz, neighbors, y0, isHigh);
 }
 
 function collectEmptyRoofBoxes(gx, gy, gz, store) {
@@ -151,7 +168,7 @@ function evalRoofSdf(lx, lz, emptyBoxes, rn) {
 
 const sdfToRoofY = (d) => LEVEL_H - 0.08 + 1.56 * (1 - Math.exp(-Math.max(0, d + EAVES_OVERHANG) * 1.02));
 
-function appendUnifiedSeamlessRoof(buckets, gx, gy, gz, colorId, rn, worldPos, store) {
+function appendUnifiedSeamlessRoof(buckets, decorBuckets, gx, gy, gz, colorId, rn, worldPos, store, isHigh) {
   const emptyBoxes = collectEmptyRoofBoxes(gx, gy, gz, store);
   const halfOver = WALL_HALF + EAVES_OVERHANG;
   const xMin = rn.hasW ? -1.0 : -halfOver, xMax = rn.hasE ? 1.0 : halfOver;
@@ -212,19 +229,27 @@ function appendUnifiedSeamlessRoof(buckets, gx, gy, gz, colorId, rn, worldPos, s
     depth: 0.09, bevelEnabled: false, curveSegments: 20, steps: 1
   });
   soffit.rotateX(-Math.PI / 2);
-  pushPart(buckets, 'darkWood', placed(soffit, 0, LEVEL_H - 0.11, 0));
+  pushPart(decorBuckets, 'darkWood', placed(soffit, 0, LEVEL_H - 0.11, 0));
+
+  if (isHigh) {
+    const sampleRoofY = (lx, lz) => sdfToRoofY(evalRoofSdf(lx, lz, emptyBoxes, rn));
+    appendRoofEavesBrackets(decorBuckets, rn, LEVEL_H);
+    appendRoofChimney(decorBuckets, `wall:${colorId}`, `trim:${colorId}`, gx, gy, gz, rn, sampleRoofY);
+    appendRoofDormer(decorBuckets, `trim:${colorId}`, `roof:${colorId}`, gx, gy, gz, rn, sampleRoofY);
+  }
 }
 
 /**
  * Appends open stone battlements (mode === 'wall'), watchtower spires (isolated roofed top),
- * or seamlessly unified tiled roofs (connected roofed tops).
+ * or seamlessly unified tiled roofs (connected roofed tops), placing ornaments in decorBuckets.
  */
-export function appendRoofConnectorParts(buckets, gx, gy, gz, cellData, neighbors, worldPos, store) {
+export function appendRoofConnectorParts(buckets, gx, gy, gz, cellData, neighbors, worldPos, store, decorBuckets = buckets, qualityTier = 'HIGH') {
   if (neighbors.hasTop) return;
 
+  const isHigh = qualityTier === 'HIGH';
   const colorId = cellData.colorId ?? 0;
   if (cellData.mode === 'wall') {
-    appendRampartWallTop(buckets, colorId, neighbors);
+    appendRampartWallTop(buckets, decorBuckets, gx, gy, gz, colorId, neighbors, isHigh);
     return;
   }
 
@@ -239,8 +264,8 @@ export function appendRoofConnectorParts(buckets, gx, gy, gz, cellData, neighbor
   const roofNeighborsCount = (rn.hasN ? 1 : 0) + (rn.hasS ? 1 : 0) + (rn.hasE ? 1 : 0) + (rn.hasW ? 1 : 0);
 
   if (roofNeighborsCount === 0) {
-    appendWatchtowerSpire(buckets, gx, gz, colorId);
+    appendWatchtowerSpire(buckets, decorBuckets, gx, gz, colorId, isHigh);
     return;
   }
-  appendUnifiedSeamlessRoof(buckets, gx, gy, gz, colorId, rn, worldPos, store);
+  appendUnifiedSeamlessRoof(buckets, decorBuckets, gx, gy, gz, colorId, rn, worldPos, store, isHigh);
 }

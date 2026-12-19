@@ -20,24 +20,26 @@ function resolveAssetUrl(path) {
 }
 
 export const ASSET_MANIFEST = {
+  // External textures/HDRI/sounds are not bundled under public/assets/; keep null so loaders
+  // go straight to procedural fallbacks without issuing 404 requests. Fill relative paths once added.
   textures: {
-    stoneWall: 'assets/textures/stone_wall_tile.jpg',
-    roofShingle: 'assets/textures/terracotta_roof_tile.jpg',
-    meadowGrass: 'assets/textures/meadow_grass_tile.jpg',
-    foliageAtlas: 'assets/textures/foliage_ivy_atlas.png',
-    matcapClay: 'assets/textures/matcap_cozy_clay.jpg'
+    stoneWall: null,
+    roofShingle: null,
+    meadowGrass: null,
+    foliageAtlas: null,
+    matcapClay: null
   },
   hdri: {
-    goldenHour: 'assets/hdri/golden_hour_1k.hdr'
+    goldenHour: null
   },
   models: MODEL_MANIFEST,
   sounds: {
-    stoneTap: 'assets/sounds/impactSoft_medium_001.ogg',
-    woodTap: 'assets/sounds/impactWood_medium_000.ogg',
-    demolish: 'assets/sounds/impactMining_002.ogg',
-    uiClick: 'assets/sounds/click_002.ogg',
-    flagRustle: 'assets/sounds/clothBelt2.ogg',
-    birdsLoop: 'assets/sounds/meadow_birds_cc0.ogg'
+    stoneTap: null,
+    woodTap: null,
+    demolish: null,
+    uiClick: null,
+    flagRustle: null,
+    birdsLoop: null
   }
 };
 
@@ -45,13 +47,16 @@ export class CozySoundEngine extends BaseSoundEngine {
   constructor() {
     const resolved = {};
     Object.entries(ASSET_MANIFEST.sounds).forEach(([k, v]) => {
-      resolved[k] = resolveAssetUrl(v);
+      if (typeof v === 'string' && v.trim().length > 0) {
+        resolved[k] = resolveAssetUrl(v);
+      }
     });
     super(resolved);
   }
 }
 
 async function fetchBinaryIfPresent(relPath) {
+  if (typeof relPath !== 'string' || !relPath.trim()) return null;
   try {
     const res = await fetch(resolveAssetUrl(relPath));
     if (!res.ok) return null;
@@ -82,7 +87,8 @@ export class AssetManager {
   async loadAll(quality = 'HIGH', onProgress = null) {
     const texEntries = Object.entries(ASSET_MANIFEST.textures);
     const modelKeys = ACTIVE_LOAD_KEYS[quality] || ACTIVE_LOAD_KEYS.HIGH;
-    const total = texEntries.length + modelKeys.length + (quality === 'HIGH' ? 1 : 0);
+    const hasHdri = quality === 'HIGH' && typeof ASSET_MANIFEST.hdri.goldenHour === 'string' && ASSET_MANIFEST.hdri.goldenHour.trim().length > 0;
+    const total = texEntries.length + modelKeys.length + (hasHdri ? 1 : 0);
     let loaded = 0;
 
     const tick = (label) => {
@@ -98,9 +104,11 @@ export class AssetManager {
       })
     );
 
-    if (quality === 'HIGH') {
+    if (hasHdri) {
       this.envMap = await this._loadHdriSafe(ASSET_MANIFEST.hdri.goldenHour);
       tick('goldenHour');
+    } else {
+      this.envMap = null;
     }
 
     await Promise.all(
@@ -126,6 +134,10 @@ export class AssetManager {
   }
 
   async _loadTextureSafe(key, relPath, repeat) {
+    if (typeof relPath !== 'string' || !relPath.trim()) {
+      this._createFallbackTexture(key, repeat);
+      return;
+    }
     const res = await fetchBinaryIfPresent(relPath);
     if (res) {
       try {
@@ -210,6 +222,7 @@ export class AssetManager {
   }
 
   async _loadHdriSafe(relPath) {
+    if (typeof relPath !== 'string' || !relPath.trim()) return null;
     const res = await fetchBinaryIfPresent(relPath);
     if (!res) return null;
     try {

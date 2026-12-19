@@ -4,27 +4,12 @@ import { safeMergeGeometries } from '../mesher/OrganicDeformer.js';
 import { createWitchHatSpireGeometry } from '../mesher/RoofConnectorBuilder.js';
 
 const MODEL_KEY_MAP = {
-  windmill: 'windmill',
-  stone_well: 'well',
-  well: 'well',
-  fountain: 'fountain',
-  cart: 'cart',
-  barrels: 'barrels',
-  lantern: 'lantern',
-  banner: 'banner',
-  curvedFence: 'curvedFence',
-  stoneBridge: 'stoneBridge',
-  oak_tree: 'oakTree',
-  oakTree: 'oakTree',
-  cypressTree: 'cypressTree',
-  bushMeadow: 'bushMeadow',
-  mossyBoulder: 'mossyBoulder',
-  shorelineReeds: 'shorelineReeds',
-  alpaca: 'alpaca',
-  duckFamily: 'duckFamily',
-  connectorGarden: 'connectorGarden',
-  gateArchway: 'gateArchway',
-  wallIvy: 'wallIvy'
+  windmill: 'windmill', stone_well: 'well', well: 'well', fountain: 'fountain', cart: 'cart',
+  barrels: 'barrels', lantern: 'lantern', banner: 'banner', curvedFence: 'curvedFence',
+  stoneBridge: 'stoneBridge', oak_tree: 'oakTree', oakTree: 'oakTree', cypressTree: 'cypressTree',
+  bushMeadow: 'bushMeadow', mossyBoulder: 'mossyBoulder', shorelineReeds: 'shorelineReeds',
+  alpaca: 'alpaca', duckFamily: 'duckFamily', connectorGarden: 'connectorGarden',
+  gateArchway: 'gateArchway', wallIvy: 'wallIvy'
 };
 
 const pushPart = (buckets, key, geo) => { (buckets[key] ||= []).push(geo); };
@@ -64,11 +49,23 @@ export function cloneGlbAsset(template, animations = [], materials = null, model
   }
 
   if (modelKey === 'lantern' && materials) {
+    const lanternNode = model.getObjectByName('lantern');
     const bulbGeo = new THREE.SphereGeometry(0.11, 10, 8);
     const bulb = new THREE.Mesh(bulbGeo, materials.get('lanternGlow'));
-    bulb.position.set(0, 1.38 * scale, -0.34 * scale);
     bulb.userData.ignoreRaycast = true;
-    wrapper.add(bulb);
+    const haloMat = materials.get('lanternHalo');
+    const halo = haloMat?.isSpriteMaterial ? new THREE.Sprite(haloMat) : null;
+    if (halo) halo.userData.ignoreRaycast = true;
+
+    if (lanternNode) {
+      bulb.position.set(0, -0.24, 0);
+      lanternNode.add(bulb);
+      if (halo) { halo.position.set(0, -0.24, 0); halo.scale.setScalar(1.05); lanternNode.add(halo); }
+    } else {
+      bulb.position.set(0.38 * scale, 1.46 * scale, 0);
+      wrapper.add(bulb);
+      if (halo) { halo.position.set(0.38 * scale, 1.46 * scale, 0); halo.scale.setScalar(1.05 * scale); wrapper.add(halo); }
+    }
   }
 
   wrapper.add(model);
@@ -179,6 +176,46 @@ function appendCartParts(buckets) {
   [-0.24, 0.24].forEach((hz) => pushPart(buckets, 'darkWood', placed(new THREE.BoxGeometry(0.68, 0.07, 0.07), 0.84, 0.46, hz)));
 }
 
+function appendWoodenJettyParts(buckets, boatBuckets) {
+  // Shore-to-sea planked pier deck extending along local +Z (z = -1.1 shore .. z = +1.45 sea)
+  for (let i = 0; i < 9; i++) {
+    const pz = -1.0 + i * 0.3;
+    const pw = 1.18 + (i % 3 === 0 ? 0.04 : -0.02);
+    pushPart(buckets, 'oak', placed(new THREE.BoxGeometry(pw, 0.08, 0.26), 0, 0.1, pz));
+  }
+  [-0.44, 0.44].forEach((sx) => {
+    pushPart(buckets, 'darkWood', placed(new THREE.BoxGeometry(0.11, 0.12, 2.75), sx, 0.02, 0.18));
+    [-0.85, 0.15, 1.2].forEach((pz) => {
+      pushPart(buckets, 'darkWood', placed(new THREE.CylinderGeometry(0.085, 0.095, 1.35, 10), sx * 1.12, -0.28, pz));
+    });
+  });
+  // Mooring bollards
+  [[-0.5, 1.2], [0.5, -0.85]].forEach(([bx, bz]) => {
+    pushPart(buckets, 'darkWood', placed(new THREE.CylinderGeometry(0.09, 0.1, 0.36, 10), bx, 0.32, bz));
+  });
+  // Pier lantern post
+  pushPart(buckets, 'darkWood', placed(new THREE.CylinderGeometry(0.05, 0.065, 1.48, 8), 0.5, 0.84, 1.2));
+  pushPart(buckets, 'iron', placed(new THREE.BoxGeometry(0.32, 0.04, 0.04), 0.36, 1.54, 1.2));
+  pushPart(buckets, 'iron', placed(new THREE.ConeGeometry(0.1, 0.1, 6), 0.24, 1.48, 1.2));
+  pushPart(buckets, 'lanternGlow', placed(new THREE.CylinderGeometry(0.065, 0.052, 0.14, 8), 0.24, 1.36, 1.2));
+
+  // Moored wooden rowboat (separate group so AutoDecorations gently bobs it on waves)
+  const hullOuter = new THREE.CylinderGeometry(0.46, 0.3, 0.32, 16);
+  hullOuter.scale(0.86, 1.0, 1.75);
+  pushPart(boatBuckets, 'oak', placed(hullOuter, 0, 0.04, 0));
+  const gunwale = new THREE.TorusGeometry(0.41, 0.045, 8, 18);
+  gunwale.rotateX(Math.PI / 2);
+  gunwale.scale(0.86, 1.0, 1.75);
+  pushPart(boatBuckets, 'darkWood', placed(gunwale, 0, 0.19, 0));
+  [-0.24, 0.24].forEach((sz) => pushPart(boatBuckets, 'darkWood', placed(new THREE.BoxGeometry(0.66, 0.05, 0.16), 0, 0.13, sz)));
+  const oar = new THREE.CylinderGeometry(0.018, 0.018, 0.88, 6);
+  oar.rotateX(Math.PI / 2);
+  oar.rotateY(0.18);
+  pushPart(boatBuckets, 'oak', placed(oar, -0.14, 0.21, 0.06));
+  const cushion = new THREE.BoxGeometry(0.42, 0.06, 0.24);
+  pushPart(boatBuckets, 'sailCloth', placed(cushion, 0, 0.17, -0.34));
+}
+
 function mergeIntoGroup(group, buckets, materials) {
   Object.entries(buckets).forEach(([matKey, geos]) => {
     const merged = safeMergeGeometries(geos);
@@ -186,6 +223,7 @@ function mergeIntoGroup(group, buckets, materials) {
     const mesh = new THREE.Mesh(merged, materials.get(matKey));
     mesh.castShadow = matKey !== 'windowGlow' && matKey !== 'lanternGlow' && matKey !== 'wellWater';
     mesh.receiveShadow = true;
+    mesh.userData.ignoreRaycast = true;
     group.add(mesh);
   });
 }
@@ -209,14 +247,35 @@ export function createPropInstance(propType, colorId, materials, rotSteps = 0, a
 
   const buckets = {};
   const rotorBuckets = {};
+  const boatBuckets = {};
   if (modelKey === 'windmill') appendWindmillParts(buckets, rotorBuckets, colorId);
   else if (modelKey === 'well') appendStoneWellParts(buckets, colorId);
   else if (modelKey === 'fountain') appendFountainParts(buckets, colorId);
   else if (modelKey === 'cart') appendCartParts(buckets);
+  else if (modelKey === 'woodenJetty') appendWoodenJettyParts(buckets, boatBuckets);
   else appendOakTreeParts(buckets);
 
   const group = new THREE.Group();
   mergeIntoGroup(group, buckets, materials);
+
+  if (modelKey === 'woodenJetty') {
+    const boat = new THREE.Group();
+    boat.name = 'moored_rowboat';
+    boat.userData.isBobbingBoat = true;
+    boat.position.set(1.12, -0.20, 0.82);
+    boat.rotation.y = 0.24;
+    mergeIntoGroup(boat, boatBuckets, materials);
+    group.add(boat);
+
+    const haloMat = materials.get('lanternHalo');
+    if (haloMat?.isSpriteMaterial) {
+      const halo = new THREE.Sprite(haloMat);
+      halo.position.set(0.24, 1.36, 1.2);
+      halo.scale.setScalar(1.0);
+      halo.userData.ignoreRaycast = true;
+      group.add(halo);
+    }
+  }
 
   if (modelKey === 'windmill') {
     const rotor = new THREE.Group();

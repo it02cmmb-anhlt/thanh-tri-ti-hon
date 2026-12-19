@@ -10,9 +10,9 @@ const makeKey = (t, sky, fogDensity, sun, sunI, elev, azim, hSky, hGnd, hI, rim,
 });
 
 const TIME_KEYS = [
-  makeKey(0.0, '#93d5fa', 0.0005, '#fff7e0', 2.35, 0.98, 0.65, '#e0f2fe', '#7c6d56', 0.95, '#bae6fd', 0.35, '#1d8cc4', 0.18, 1.04, 0.36),
-  makeKey(0.5, '#f0b692', 0.0006, '#ffb26b', 2.30, 0.40, 0.92, '#ffdab8', '#6a5444', 0.88, '#93c5fd', 0.45, '#227cb8', 0.34, 1.06, 0.34),
-  makeKey(1.0, '#0f1d3a', 0.00075, '#93c5fd', 0.85, 0.72, 2.15, '#283b66', '#141926', 0.45, '#60a5fa', 0.28, '#123e75', 0.42, 0.96, 0.16)
+  makeKey(0.0, '#93d5fa', 0.0005, '#fff7e0', 2.35, 0.98, 0.65, '#e0f2fe', '#8d806a', 1.04, '#bae6fd', 0.38, '#1d8cc4', 0.18, 1.04, 0.36),
+  makeKey(0.5, '#f0b692', 0.0006, '#ffb26b', 2.30, 0.40, 0.92, '#ffdab8', '#836e5d', 0.98, '#93c5fd', 0.52, '#227cb8', 0.34, 1.06, 0.34),
+  makeKey(1.0, '#0f1d3a', 0.00075, '#93c5fd', 0.85, 0.72, 2.15, '#283b66', '#1a2234', 0.50, '#60a5fa', 0.28, '#123e75', 0.42, 0.96, 0.16)
 ];
 
 export function getTerrainHeight(wx, wz) {
@@ -32,19 +32,32 @@ export function getTerrainHeight(wx, wz) {
 
 function buildCircularIslandGeometry(outerRadius = 22.5, radialSegs = 40, angularSegs = 72) {
   const positions = [], colors = [], uvs = [], indices = [];
-  const cGrassHigh = new THREE.Color('#97c46d');
-  const cGrassMid = new THREE.Color('#7eae57');
-  const cSand = new THREE.Color('#dfd0af');
-  const cWetBed = new THREE.Color('#777063');
+  const cGrassSunlit = new THREE.Color('#a6cf74');
+  const cGrassHigh = new THREE.Color('#92c068');
+  const cGrassMid = new THREE.Color('#75a652');
+  const cGrassShade = new THREE.Color('#638f47');
+  const cSand = new THREE.Color('#e2d2ae');
+  const cSandWet = new THREE.Color('#b6a07e');
+  const cWetBed = new THREE.Color('#6e685d');
   const tmpColor = new THREE.Color();
+  const patchColor = new THREE.Color();
 
   const pushVertex = (vx, vz) => {
     const vy = getTerrainHeight(vx, vz);
     positions.push(vx, vy, vz);
     uvs.push(vx / (outerRadius * 2) + 0.5, vz / (outerRadius * 2) + 0.5);
-    if (vy > -0.1) tmpColor.copy(cGrassMid).lerp(cGrassHigh, THREE.MathUtils.clamp((vy + 0.1) / 0.25, 0, 1));
-    else if (vy > WATER_LEVEL - 0.12) tmpColor.copy(cSand).lerp(cGrassMid, THREE.MathUtils.clamp((vy - (WATER_LEVEL - 0.12)) / 0.62, 0, 1));
-    else tmpColor.copy(cWetBed).lerp(cSand, THREE.MathUtils.clamp((vy + 1.22) / 0.52, 0, 1));
+    const mottle = Math.sin(vx * 0.34 + vz * 0.21) * 0.5 + Math.cos(vx * 0.19 - vz * 0.41) * 0.5;
+    if (vy > -0.1) {
+      tmpColor.copy(cGrassMid).lerp(cGrassHigh, THREE.MathUtils.clamp((vy + 0.1) / 0.25, 0, 1));
+      if (mottle > 0) tmpColor.lerp(cGrassSunlit, mottle * 0.34);
+      else tmpColor.lerp(cGrassShade, -mottle * 0.26);
+    } else if (vy > WATER_LEVEL - 0.12) {
+      const tBeach = THREE.MathUtils.clamp((vy - (WATER_LEVEL - 0.12)) / 0.62, 0, 1);
+      patchColor.copy(cSandWet).lerp(cSand, THREE.MathUtils.smoothstep(tBeach, 0.0, 0.45));
+      tmpColor.copy(patchColor).lerp(cGrassMid, THREE.MathUtils.smoothstep(tBeach, 0.35, 1.0));
+    } else {
+      tmpColor.copy(cWetBed).lerp(cSandWet, THREE.MathUtils.clamp((vy + 1.22) / 0.52, 0, 1));
+    }
     colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
   };
 
@@ -126,7 +139,7 @@ export class Environment {
     this.terrainMat = this._track(new THREE.MeshStandardMaterial({
       vertexColors: true, map: grassTex,
       normalMap: this.engine.qualityManager.tier === 'HIGH' ? this._grassNormal : null,
-      normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.92, metalness: 0.01, flatShading: false
+      normalScale: new THREE.Vector2(0.42, 0.42), roughness: 0.92, metalness: 0.01, flatShading: false
     }));
     this.terrainMesh = new THREE.Mesh(islandGeo, this.terrainMat);
     this.terrainMesh.receiveShadow = true;

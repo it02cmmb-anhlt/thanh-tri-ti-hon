@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { CELL, LEVEL_H } from '../core/constants.js';
-import { applyWorldOrganicSculpt, safeMergeGeometries } from './OrganicDeformer.js';
+import { applyWorldOrganicSculpt } from './OrganicDeformer.js';
+import {
+  appendArchDetails,
+  appendColumnCollars,
+  appendCottageWindowDecor,
+  appendGroundArchedDoor,
+  appendLayeredWallIvy,
+  appendStoryBeltMolding,
+  appendUpgradedBalcony
+} from './WallDetailBuilder.js';
 
 const WALL_HALF = 0.94;
 const CORNER_R = 0.94;
@@ -87,34 +96,16 @@ function pushBox(buckets, key, w, h, d, x, y, z, rx = 0, ry = 0) {
   pushPart(buckets, key, g);
 }
 
-function appendFoundationAndGreenery(buckets, decorBuckets, gx, gz, neighbors, worldPos) {
+function appendFoundationAndGreenery(buckets, decorBuckets, gx, gz, neighbors, worldPos, isHigh) {
   const plinthGeo = extrudeXZ(createCellShape(neighbors, 1.04, 1.04), 0.62, 2);
   plinthGeo.translate(0, -0.36, 0);
   applyWorldOrganicSculpt(plinthGeo, worldPos, 0.025);
   pushPart(buckets, 'foundation', plinthGeo);
 
-  const dirs = [
-    [!neighbors.hasS, 0, 1, 0], [!neighbors.hasN, 0, -1, Math.PI],
-    [!neighbors.hasE, 1, 0, Math.PI / 2], [!neighbors.hasW, -1, 0, -Math.PI / 2]
-  ];
-  dirs.forEach(([open, dx, dz, ry], idx) => {
-    if (!open) return;
-    const h = cellHash(gx, 0, gz, 11 + idx);
-    if (h < 0.22) return;
-    const side = (h - 0.5) * 0.56;
-    const ix = dx * 1.03 + (dz !== 0 ? side : 0);
-    const iz = dz * 1.03 + (dx !== 0 ? side : 0);
-
-    // Trailing ivy patch from foliage_ivy_atlas quadrant 0 clinging to ground-floor masonry
-    const ivyCard = new THREE.PlaneGeometry(0.95 + h * 0.28, 0.88 + h * 0.25);
-    ivyCard.rotateX(-0.08);
-    if (ry) ivyCard.rotateY(ry);
-    ivyCard.translate(ix, 0.44, iz);
-    pushPart(decorBuckets, 'ivy', ivyCard);
-  });
+  appendLayeredWallIvy(decorBuckets, gx, gz, neighbors, cellHash, isHigh);
 }
 
-function appendSupportColumn(decorBuckets, trimKey, gx, gy, gz, worldPos, store, getTerrainHeight) {
+function appendSupportColumn(decorBuckets, trimKey, gx, gy, gz, worldPos, store, getTerrainHeight, isHigh) {
   let supportY = (getTerrainHeight ? getTerrainHeight(worldPos.x, worldPos.z) : 0) - 0.45;
   if (store) {
     for (let by = gy - 1; by >= 0; by--) {
@@ -131,9 +122,10 @@ function appendSupportColumn(decorBuckets, trimKey, gx, gy, gz, worldPos, store,
   pushPart(decorBuckets, trimKey, capital);
   pushPart(decorBuckets, 'foundation', shaft);
   pushPart(decorBuckets, 'foundation', footing);
+  if (isHigh) appendColumnCollars(decorBuckets, trimKey, colH);
 }
 
-function appendStoneArch(buckets, wallKey, trimKey, spanAlongX, worldPos) {
+function appendStoneArch(buckets, decorBuckets, wallKey, trimKey, spanAlongX, worldPos, isHigh) {
   const archR = 0.64, springY = 0.68;
   const shape = new THREE.Shape();
   shape.moveTo(-1.0, 0);
@@ -169,62 +161,50 @@ function appendStoneArch(buckets, wallKey, trimKey, spanAlongX, worldPos) {
     pushPart(buckets, trimKey, orient(key));
   });
 
+  if (isHigh) appendArchDetails(decorBuckets, trimKey, archR, springY, orient);
+
   for (let i = -2; i <= 2; i++) {
     const bx = i * 0.22;
     const topY = springY + Math.sqrt(Math.max(0.02, archR * archR - bx * bx));
     const bar = new THREE.CylinderGeometry(0.022, 0.022, topY - 0.52, 6);
     bar.translate(bx, (topY + 0.52) * 0.5, 0);
-    pushPart(buckets, 'iron', orient(bar));
+    pushPart(decorBuckets, 'iron', orient(bar));
   }
   [0.64, 0.96].forEach((hy) => {
     const span = hy > springY ? Math.sqrt(Math.max(0.05, archR * archR - (hy - springY) ** 2)) * 1.95 : archR * 1.95;
     const cross = new THREE.BoxGeometry(span, 0.04, 0.045);
     cross.translate(0, hy, 0);
-    pushPart(buckets, 'iron', orient(cross));
+    pushPart(decorBuckets, 'iron', orient(cross));
   });
 }
 
-/**
- * Attaches a purely decorative miniature wooden Juliet balcony to an exposed upper wall face
- * (never occupies a grid cell and never interferes with placing blocks).
- */
-function appendDecorativeBalcony(decorBuckets, dx, dz, ry) {
-  const local = {};
-  pushBox(local, 'oak', 0.98, 0.11, 0.58, 0, 0.18, 0.28);
-  [-0.38, 0.38].forEach((sx) => {
-    pushBox(local, 'darkWood', 0.08, 0.56, 0.08, sx, -0.06, 0.18, 0.72);
-    pushBox(local, 'darkWood', 0.07, 0.48, 0.07, sx, 0.46, 0.52);
-  });
-  pushBox(local, 'darkWood', 0.06, 0.46, 0.06, 0, 0.45, 0.52);
-  pushBox(local, 'oak', 1.02, 0.07, 0.09, 0, 0.72, 0.52);
-  pushBox(local, 'oak', 0.09, 0.07, 0.56, -0.45, 0.72, 0.26);
-  pushBox(local, 'oak', 0.09, 0.07, 0.56, 0.45, 0.72, 0.26);
-  pushBox(local, 'darkWood', 0.48, 0.68, 0.08, 0, 0.58, 0.01);
-  pushBox(local, 'windowGlow', 0.32, 0.54, 0.1, 0, 0.58, 0.02);
-
-  Object.entries(local).forEach(([k, geos]) => geos.forEach((g) => {
-    if (ry) g.rotateY(ry);
-    g.translate(dx, 0, dz);
-    pushPart(decorBuckets, k, g);
-  }));
-}
-
-function appendFaceOpenings(buckets, decorBuckets, trimKey, gx, gy, gz, neighbors) {
+function appendFaceOpenings(decorBuckets, trimKey, gx, gy, gz, neighbors, isHigh) {
   const faces = [
     [!neighbors.hasS, 0, 0.94, 0], [!neighbors.hasE, 0.94, 0, Math.PI / 2],
     [!neighbors.hasW, -0.94, 0, -Math.PI / 2], [!neighbors.hasN, 0, -0.94, Math.PI]
   ];
   const wy = LEVEL_H * 0.54;
   let balconyPlaced = false;
+  let doorPlaced = false;
 
   faces.forEach(([open, dx, dz, ry], idx) => {
     if (!open) return;
-    if (gy >= 1 && !balconyPlaced && cellHash(gx, gy, gz, 51 + idx) > 0.68) {
-      appendDecorativeBalcony(decorBuckets, dx, dz, ry);
+    const hBalcony = cellHash(gx, gy, gz, 51 + idx);
+    if (gy >= 1 && !balconyPlaced && hBalcony > 0.68) {
+      appendUpgradedBalcony(decorBuckets, dx, dz, ry, isHigh && hBalcony > 0.76);
       balconyPlaced = true;
       return;
     }
-    if (!neighbors.hasTop && gy === 0 && cellHash(gx, gy, gz, 31 + idx) < 0.35) return;
+
+    const hDoor = cellHash(gx, 0, gz, 83 + idx);
+    if (gy === 0 && !doorPlaced && hDoor > 0.72) {
+      appendGroundArchedDoor(decorBuckets, trimKey, dx, dz, ry, hDoor > 0.8, isHigh);
+      doorPlaced = true;
+      return;
+    }
+
+    const hWin = cellHash(gx, gy, gz, 31 + idx);
+    if (!neighbors.hasTop && gy === 0 && hWin < 0.35) return;
 
     const local = {};
     pushBox(local, trimKey, 0.58, 0.09, 0.22, 0, -0.3, 0.06);
@@ -242,15 +222,18 @@ function appendFaceOpenings(buckets, decorBuckets, trimKey, gx, gy, gz, neighbor
     Object.entries(local).forEach(([k, geos]) => geos.forEach((g) => {
       if (ry) g.rotateY(ry);
       g.translate(dx, wy, dz);
-      pushPart(buckets, k, g);
+      pushPart(decorBuckets, k, g);
     }));
+
+    if (isHigh) appendCottageWindowDecor(decorBuckets, trimKey, dx, wy, dz, ry, hWin);
   });
 }
 
 /**
- * Appends organic walls, grounded support columns, stone arches, windows, and decorative balconies.
+ * Appends organic walls, grounded support columns, stone arches, belt moldings, doors, windows, and balconies.
  */
-export function appendOrganicWallParts(buckets, decorBuckets, gx, gy, gz, cellData, neighbors, worldPos, store, getTerrainHeight) {
+export function appendOrganicWallParts(buckets, decorBuckets, gx, gy, gz, cellData, neighbors, worldPos, store, getTerrainHeight, qualityTier = 'HIGH') {
+  const isHigh = qualityTier === 'HIGH';
   const colorId = cellData.colorId ?? 0;
   const wallKey = `wall:${colorId}`;
   const trimKey = `trim:${colorId}`;
@@ -265,7 +248,7 @@ export function appendOrganicWallParts(buckets, decorBuckets, gx, gy, gz, cellDa
     );
 
   if (isGroundedArch) {
-    appendStoneArch(buckets, wallKey, trimKey, spanX, worldPos);
+    appendStoneArch(buckets, decorBuckets, wallKey, trimKey, spanX, worldPos, isHigh);
     return;
   }
 
@@ -274,11 +257,13 @@ export function appendOrganicWallParts(buckets, decorBuckets, gx, gy, gz, cellDa
   pushPart(buckets, wallKey, wallGeo);
 
   if (gy === 0) {
-    appendFoundationAndGreenery(buckets, decorBuckets, gx, gz, neighbors, worldPos);
+    appendFoundationAndGreenery(buckets, decorBuckets, gx, gz, neighbors, worldPos, isHigh);
   } else if (!hasBottom) {
-    appendSupportColumn(decorBuckets, trimKey, gx, gy, gz, worldPos, store, getTerrainHeight);
+    appendSupportColumn(decorBuckets, trimKey, gx, gy, gz, worldPos, store, getTerrainHeight, isHigh);
+  } else if (isHigh) {
+    appendStoryBeltMolding(decorBuckets, trimKey, neighbors, worldPos, createCellShape);
   }
-  appendFaceOpenings(buckets, decorBuckets, trimKey, gx, gy, gz, neighbors);
+  appendFaceOpenings(decorBuckets, trimKey, gx, gy, gz, neighbors, isHigh);
 }
 
 /**

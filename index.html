@@ -51,7 +51,7 @@
         <span id="loading-status" class="loading-sub">Đang khởi tạo hòn đảo...</span>
         <span id="loading-pct" class="loading-pct">8%</span>
       </div>
-      <div class="loading-hint">Chạm để xây • Nhấn giữ hoặc chuột phải để phá • Mở ⚙️ để đổi Nhà / Tường</div>
+      <div class="loading-hint">Chạm/Click xây • Giữ/Chuột phải phá • Kéo xoay, cuộn/2 ngón zoom • Ctrl+Z hoặc ⚙️ hoàn tác</div>
     </div>
   </div>
 
@@ -67,9 +67,13 @@
 
   <!-- Giao diện tối giản: nút Loa + Cài đặt ở góc trên và khay chọn màu ở cạnh dưới -->
   <div id="hud-root" class="hud-root">
+    <div id="hud-backdrop" class="hud-backdrop" aria-hidden="true"></div>
     <header class="hud-top-minimal">
       <div class="settings-wrap">
         <div class="top-icon-bar">
+          <button id="btn-help" type="button" class="glass-panel settings-trigger help-trigger" aria-label="Mở hướng dẫn thao tác" aria-expanded="false" aria-controls="help-panel" title="Hướng dẫn thao tác (?)">
+            ?
+          </button>
           <button id="btn-top-sound" type="button" class="glass-panel settings-trigger" aria-label="Bật hoặc tắt âm thanh" title="Bật/tắt âm thanh">
             🔊
           </button>
@@ -141,8 +145,104 @@
 
           <button id="btn-export-glb" type="button" class="touch-btn indigo-btn full-btn">⬇️ Xuất Tòa Thành (.GLB)</button>
         </section>
+
+        <section id="help-panel" class="glass-panel help-panel hidden" role="dialog" aria-modal="false" aria-labelledby="help-panel-title" tabindex="-1">
+          <div class="help-head">
+            <span id="help-panel-title" class="brand-title">Hướng dẫn thao tác</span>
+            <button id="btn-close-help" type="button" class="dismiss-btn help-close-btn" aria-label="Đóng hướng dẫn thao tác" title="Đóng (Esc)">✕</button>
+          </div>
+
+          <div class="help-tabs" role="tablist" aria-label="Chọn kiểu điều khiển">
+            <button id="help-tab-mouse" type="button" class="help-tab-btn" role="tab" aria-selected="true" aria-controls="help-pane-mouse" data-help-tab="mouse">🖱️ Chuột &amp; Phím</button>
+            <button id="help-tab-touch" type="button" class="help-tab-btn" role="tab" aria-selected="false" aria-controls="help-pane-touch" tabindex="-1" data-help-tab="touch">👆 Cảm ứng</button>
+          </div>
+
+          <div id="help-pane-mouse" class="help-pane" role="tabpanel" aria-labelledby="help-tab-mouse">
+            <dl class="help-list">
+              <div class="help-item">
+                <dt class="help-action">Xây khối</dt>
+                <dd class="help-desc">Nhấp chuột trái lên đất hoặc mặt khối</dd>
+              </div>
+              <div class="help-item">
+                <dt class="help-action">Phá khối</dt>
+                <dd class="help-desc">Chuột phải hoặc nhấn giữ khối</dd>
+              </div>
+              <div class="help-item">
+                <dt class="help-action">Xoay góc nhìn</dt>
+                <dd class="help-desc">Kéo chuột trái</dd>
+              </div>
+              <div class="help-item">
+                <dt class="help-action">Zoom &amp; Di chuyển</dt>
+                <dd class="help-desc">Cuộn chuột để zoom • Kéo chuột phải để dịch góc nhìn</dd>
+              </div>
+              <div class="help-item">
+                <dt class="help-action">Hoàn tác</dt>
+                <dd class="help-desc"><kbd class="help-kbd">Ctrl+Z</kbd> / <kbd class="help-kbd">⌘+Z</kbd> hoặc nút ↩️ trong ⚙️</dd>
+              </div>
+              <div class="help-item">
+                <dt class="help-action">Đổi chế độ &amp; màu</dt>
+                <dd class="help-desc">Phím <kbd class="help-kbd">1</kbd> Nhà, <kbd class="help-kbd">2</kbd> Tường • ⚙️ hoặc thanh màu dưới</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div id="help-pane-touch" class="help-pane hidden" role="tabpanel" aria-labelledby="help-tab-touch">
+            <dl class="help-list">
+              <div class="help-item">
+                <dt class="help-action">Xây khối</dt>
+                <dd class="help-desc">Chạm 1 ngón lên đất hoặc mặt khối</dd>
+              </div>
+              <div class="help-item">
+                <dt class="help-action">Phá khối</dt>
+                <dd class="help-desc">Nhấn giữ 1 ngón lên khối (hoặc bật 🔨 Phá trong ⚙️)</dd>
+              </div>
+              <div class="help-item">
+                <dt class="help-action">Xoay góc nhìn</dt>
+                <dd class="help-desc">Kéo 1 ngón tay</dd>
+              </div>
+              <div class="help-item">
+                <dt class="help-action">Zoom &amp; Di chuyển</dt>
+                <dd class="help-desc">Chụm/mở 2 ngón để zoom • Kéo 2 ngón để dịch góc nhìn</dd>
+              </div>
+              <div class="help-item">
+                <dt class="help-action">Hoàn tác</dt>
+                <dd class="help-desc">Mở ⚙️ rồi chọn ↩️ Hoàn tác</dd>
+              </div>
+              <div class="help-item">
+                <dt class="help-action">Đổi chế độ &amp; màu</dt>
+                <dd class="help-desc">Mở ⚙️ đổi Nhà / Tường / Phá • Chạm màu ở thanh dưới</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="help-foot">Phím tắt: <kbd class="help-kbd">?</kbd> mở/đóng • <kbd class="help-kbd">Esc</kbd> đóng bảng</div>
+        </section>
       </div>
     </header>
+
+    <section id="preview-banner" class="glass-panel preview-banner hidden" role="status" aria-live="polite" aria-label="Chế độ xem bản chia sẻ">
+      <div class="preview-banner-row">
+        <span id="preview-status-text" class="preview-status-text">👁️ Xem bản chia sẻ (chưa lưu)</span>
+        <div class="preview-banner-actions">
+          <button id="btn-preview-save" type="button" class="touch-btn preview-btn amber-btn" aria-expanded="false" aria-controls="preview-save-box">💾 Lưu vào đảo</button>
+          <button id="btn-preview-return" type="button" class="touch-btn preview-btn">↩️ Về Đảo 1 đã lưu</button>
+        </div>
+      </div>
+      <div id="preview-save-box" class="preview-save-box hidden" role="group" aria-label="Chọn đảo để lưu bản chia sẻ">
+        <div class="preview-slot-grid">
+          <button id="preview-slot-0" type="button" class="touch-btn preview-slot-btn">Đảo 1</button>
+          <button id="preview-slot-1" type="button" class="touch-btn preview-slot-btn">Đảo 2</button>
+          <button id="preview-slot-2" type="button" class="touch-btn preview-slot-btn">Đảo 3</button>
+        </div>
+        <div id="preview-confirm-row" class="preview-confirm-row hidden">
+          <span id="preview-confirm-text" class="preview-confirm-text"></span>
+          <div class="preview-confirm-actions">
+            <button id="btn-preview-confirm" type="button" class="touch-btn preview-btn active-demolish">Ghi đè</button>
+            <button id="btn-preview-cancel" type="button" class="touch-btn preview-btn">Hủy</button>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <div id="toast-msg" class="glass-panel toast-msg" role="status" aria-live="polite"></div>
 
@@ -151,9 +251,12 @@
       <button id="btn-exit-photo" type="button" class="touch-btn">✖️ Thoát</button>
     </div>
 
-    <div id="onboarding-pill" class="glass-panel onboarding-pill hidden">
-      <span>Chạm để xây • Giữ hoặc chuột phải để phá • ⚙️ để đổi Nhà/Tường</span>
-      <button id="btn-dismiss-onboarding" type="button" class="dismiss-btn" aria-label="Đóng hướng dẫn">✕</button>
+    <div id="onboarding-pill" class="glass-panel onboarding-pill hidden" role="region" aria-label="Hướng dẫn nhanh">
+      <span class="onboarding-text">Xây: chạm/click • Phá: giữ/chuột phải • Xoay: kéo • Zoom: cuộn/2 ngón • Hoàn tác &amp; chế độ: Ctrl+Z / ⚙️</span>
+      <div class="onboarding-actions">
+        <button id="btn-open-help-from-pill" type="button" class="onboarding-more-btn" aria-label="Xem hướng dẫn chi tiết cho chuột và cảm ứng">Chi tiết</button>
+        <button id="btn-dismiss-onboarding" type="button" class="dismiss-btn" aria-label="Đóng hướng dẫn" title="Đóng hướng dẫn (Esc)">✕</button>
+      </div>
     </div>
 
     <!-- Cạnh dưới: chỉ hiển thị khay chọn màu tường Pastel -->

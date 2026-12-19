@@ -46,6 +46,7 @@ export class NatureFoliage {
 
   _buildAll(mode) {
     this._buildCoastalRocks();
+    this._buildCoastalPebbles();
     this._buildShorelineReeds();
     if (mode === 'HIGH' && this._hasGlbFlora()) {
       this._buildGlbMeadowFlora();
@@ -81,7 +82,7 @@ export class NatureFoliage {
 
     const rockGeo = this._track(new THREE.IcosahedronGeometry(0.4, 2));
     const rockMat = this._track(new THREE.MeshStandardMaterial({ color: '#9d9385', roughness: 0.88, flatShading: false }));
-    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, 24);
+    const rocks = this._track(new THREE.InstancedMesh(rockGeo, rockMat, 24));
     rocks.castShadow = rocks.receiveShadow = true;
     for (let i = 0; i < 24; i++) {
       const ang = (i / 24) * Math.PI * 2 + Math.sin(i * 2.7) * 0.12;
@@ -94,7 +95,39 @@ export class NatureFoliage {
       rocks.setMatrixAt(i, this._dummy.matrix);
     }
     rocks.instanceMatrix.needsUpdate = true;
+    rocks.userData.ignoreRaycast = true;
     this.group.add(rocks);
+  }
+
+  _buildCoastalPebbles() {
+    const count = 52;
+    const pebbleGeo = this._track(new THREE.IcosahedronGeometry(0.18, 1));
+    const pebbleMat = this._track(new THREE.MeshStandardMaterial({
+      color: '#ffffff', roughness: 0.88, metalness: 0.02, flatShading: false
+    }));
+    const pebbles = this._track(new THREE.InstancedMesh(pebbleGeo, pebbleMat, count));
+    pebbles.receiveShadow = true;
+    pebbles.userData.ignoreRaycast = true;
+
+    const tones = ['#c8bda9', '#a99f8e', '#949186', '#b8ae96', '#8d967c'];
+    const c = new THREE.Color();
+    for (let i = 0; i < count; i++) {
+      const ang = hash2D(i, 91) * Math.PI * 2;
+      const rad = 13.3 + hash2D(i, 97) * 1.6;
+      const px = Math.cos(ang) * rad, pz = Math.sin(ang) * rad;
+      const sx = 0.72 + hash2D(i, 101) * 0.95;
+      const sy = 0.34 + hash2D(i, 103) * 0.24;
+      const sz = 0.65 + hash2D(i, 107) * 0.82;
+      this._dummy.position.set(px, this.getTerrainHeight(px, pz) + 0.02, pz);
+      this._dummy.rotation.set(hash2D(i, 109) * 0.2, ang + i * 0.9, hash2D(i, 113) * 0.2);
+      this._dummy.scale.set(sx, sy, sz);
+      this._dummy.updateMatrix();
+      pebbles.setMatrixAt(i, this._dummy.matrix);
+      pebbles.setColorAt(i, c.set(tones[i % tones.length]));
+    }
+    pebbles.instanceMatrix.needsUpdate = true;
+    if (pebbles.instanceColor) pebbles.instanceColor.needsUpdate = true;
+    this.group.add(pebbles);
   }
 
   _buildShorelineReeds() {
@@ -152,8 +185,9 @@ export class NatureFoliage {
       const mat = this._track(new THREE.MeshStandardMaterial({
         map: subTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.86, metalness: 0.01, flatShading: false
       }));
-      const mesh = new THREE.InstancedMesh(tuftGeo, mat, count);
+      const mesh = this._track(new THREE.InstancedMesh(tuftGeo, mat, count));
       mesh.receiveShadow = true;
+      mesh.userData.ignoreRaycast = true;
       const items = [];
       for (let i = 0; i < count; i++) {
         const ang = hash2D(i, salt) * Math.PI * 2;

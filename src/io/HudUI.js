@@ -6,21 +6,16 @@ import { PALETTES } from '../core/constants.js';
  */
 export class HudUI {
   constructor({ engine, environment, qualityManager, materials, store, mesher, juice, sound, onExportGlb }) {
-    this.engine = engine;
-    this.environment = environment;
-    this.qualityManager = qualityManager;
-    this.materials = materials;
-    this.store = store;
-    this.mesher = mesher;
-    this.juice = juice;
-    this.sound = sound;
+    Object.assign(this, { engine, environment, qualityManager, materials, store, mesher, juice, sound });
     this.onExportGlb = onExportGlb || (() => {});
 
     this.state = {
       toolMode: 'auto', // 'auto' | 'wall' | 'demolish'
       lastBuildMode: 'auto',
       colorId: 0,
-      settingsOpen: false
+      settingsOpen: false,
+      helpOpen: false,
+      helpTab: window.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'mouse'
     };
 
     this._toastTimer = null;
@@ -33,26 +28,17 @@ export class HudUI {
   _bindElements() {
     const q = (id) => document.getElementById(id);
     this.el = {
-      hudRoot: q('hud-root'),
-      btnTopSound: q('btn-top-sound'),
-      btnSettings: q('btn-settings'),
-      settingsPanel: q('settings-panel'),
-      btnQuality: q('btn-quality'),
-      gpuStatus: q('gpu-status'),
-      statInfo: q('stat-info'),
-      timeIcon: q('time-icon'),
-      timeLabel: q('time-label'),
-      timeSlider: q('time-slider'),
-      btnExport: q('btn-export-glb'),
-      btnStarter: q('btn-starter'),
-      btnAudio: q('btn-audio'),
-      toast: q('toast-msg'),
-      paletteBar: q('palette-bar'),
-      btnModeAuto: q('btn-mode-auto'),
-      btnModeWall: q('btn-mode-wall'),
-      btnModeDemolish: q('btn-mode-demolish'),
-      btnUndo: q('btn-undo'),
-      slotBtns: [q('slot-0'), q('slot-1'), q('slot-2')]
+      hudRoot: q('hud-root'), hudBackdrop: q('hud-backdrop'), btnTopSound: q('btn-top-sound'), btnSettings: q('btn-settings'),
+      settingsPanel: q('settings-panel'), btnHelp: q('btn-help'), helpPanel: q('help-panel'),
+      btnCloseHelp: q('btn-close-help'), helpTabs: [q('help-tab-mouse'), q('help-tab-touch')],
+      helpPanes: [q('help-pane-mouse'), q('help-pane-touch')], onboardingPill: q('onboarding-pill'),
+      btnOpenHelpFromPill: q('btn-open-help-from-pill'), btnDismissOnboarding: q('btn-dismiss-onboarding'),
+      btnQuality: q('btn-quality'), gpuStatus: q('gpu-status'), statInfo: q('stat-info'),
+      timeIcon: q('time-icon'), timeLabel: q('time-label'), timeSlider: q('time-slider'),
+      btnExport: q('btn-export-glb'), btnStarter: q('btn-starter'), btnAudio: q('btn-audio'),
+      toast: q('toast-msg'), paletteBar: q('palette-bar'), btnModeAuto: q('btn-mode-auto'),
+      btnModeWall: q('btn-mode-wall'), btnModeDemolish: q('btn-mode-demolish'),
+      btnUndo: q('btn-undo'), slotBtns: [q('slot-0'), q('slot-1'), q('slot-2')]
     };
   }
 
@@ -89,91 +75,99 @@ export class HudUI {
   _bindEvents() {
     this._unsubQuality = this.qualityManager.onChange((_, mode) => this._syncQuality(mode));
     this._unsubIdle = this.engine.onIdleChange((idle) => this._syncGpuStatus(idle));
-    this._unsubMesher = this.mesher.onUpdate((count) => {
-      if (this.el.statInfo) this.el.statInfo.textContent = `Khối: ${count}`;
-    });
+    this._unsubMesher = this.mesher.onUpdate((count) => { if (this.el.statInfo) this.el.statInfo.textContent = `Khối: ${count}`; });
+    this._unsubPreview = this.store.onPreviewChange?.(() => this._syncSlots());
 
     this.el.btnTopSound?.addEventListener('click', () => this._toggleSound());
     this.el.btnAudio?.addEventListener('click', () => this._toggleSound());
 
-    this.el.btnSettings?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.sound?.playUiClick();
-      this.setSettingsOpen(!this.state.settingsOpen);
+    this.el.btnSettings?.addEventListener('click', (e) => { e.stopPropagation(); this.sound?.playUiClick(); this.setSettingsOpen(!this.state.settingsOpen); });
+    this.el.btnHelp?.addEventListener('click', (e) => { e.stopPropagation(); this.sound?.playUiClick(); this.setHelpOpen(!this.state.helpOpen, true); });
+    this.el.btnCloseHelp?.addEventListener('click', () => { this.sound?.playUiClick(); this.setHelpOpen(false, true); });
+    this.el.btnOpenHelpFromPill?.addEventListener('click', (e) => { e.stopPropagation(); this.el.btnDismissOnboarding?.click(); this.setHelpOpen(true, true); });
+    this.el.btnDismissOnboarding?.addEventListener('click', () => this.sound?.playUiClick());
+    this.el.helpTabs?.forEach((tabEl) => {
+      const tab = tabEl?.dataset.helpTab;
+      tabEl?.addEventListener('click', () => { this.sound?.playUiClick(); this.setHelpTab(tab); });
+      tabEl?.addEventListener('keydown', (e) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+        e.preventDefault();
+        const next = e.key === 'Home' ? 'mouse' : e.key === 'End' ? 'touch' : tab === 'mouse' ? 'touch' : 'mouse';
+        this.sound?.playUiClick();
+        this.setHelpTab(next, true);
+      });
     });
 
+    this.el.hudBackdrop?.addEventListener('pointerdown', (e) => e.preventDefault());
+    this.el.hudBackdrop?.addEventListener('contextmenu', (e) => e.preventDefault());
     this._onDocPointerDown = (e) => {
-      if (!this.state.settingsOpen) return;
-      if (this.el.settingsPanel?.contains(e.target) || this.el.btnSettings?.contains(e.target)) return;
-      this.setSettingsOpen(false);
+      if (this.state.settingsOpen && !this.el.settingsPanel?.contains(e.target) && !this.el.btnSettings?.contains(e.target)) {
+        this.setSettingsOpen(false);
+      }
+      if (this.state.helpOpen && !this.el.helpPanel?.contains(e.target) && !this.el.btnHelp?.contains(e.target) && !this.el.btnOpenHelpFromPill?.contains(e.target)) {
+        this.setHelpOpen(false);
+      }
     };
     window.addEventListener('pointerdown', this._onDocPointerDown);
 
     this.el.btnQuality?.addEventListener('click', () => {
       this.sound?.playUiClick();
-      const next = this.qualityManager.toggleMode();
-      this.showToast(next === 'HIGH' ? '✨ Chế độ Ultra MSAA 4x' : '⚡ Chế độ Máy Yếu (MatCap)');
+      this.showToast(this.qualityManager.toggleMode() === 'HIGH' ? '✨ Chế độ Ultra MSAA 4x' : '⚡ Chế độ Máy Yếu (MatCap)');
     });
-    this.el.btnExport?.addEventListener('click', () => {
-      this.sound?.playUiClick();
-      this.onExportGlb();
-      this.setSettingsOpen(false);
-    });
+    this.el.btnExport?.addEventListener('click', () => { this.sound?.playUiClick(); this.onExportGlb(); this.setSettingsOpen(false); });
     this.el.btnStarter?.addEventListener('click', () => {
       this.sound?.playUiClick();
       this.mesher.resetToStarter();
       this.showToast('🏰 Đã khôi phục tòa thành mẫu!');
       this.setSettingsOpen(false);
     });
-
-    this.el.timeSlider?.addEventListener('input', (e) => {
-      this.applyTimeOfDay(Number(e.target.value) / 100);
+    this.el.timeSlider?.addEventListener('input', (e) => this.applyTimeOfDay(Number(e.target.value) / 100));
+    const bindMode = (btn, mode, msg) => btn?.addEventListener('click', () => {
+      this.sound?.playUiClick(); this.setToolMode(mode); this.showToast(msg); this.setSettingsOpen(false);
     });
-
-    this.el.btnModeAuto?.addEventListener('click', () => {
-      this.sound?.playUiClick();
-      this.setToolMode('auto');
-      this.showToast('🏠 Chế độ Xây Nhà (tự nối mái ngói)');
-      this.setSettingsOpen(false);
-    });
-    this.el.btnModeWall?.addEventListener('click', () => {
-      this.sound?.playUiClick();
-      this.setToolMode('wall');
-      this.showToast('🧱 Chế độ Xây Tường thành (không mái)');
-      this.setSettingsOpen(false);
-    });
-    this.el.btnModeDemolish?.addEventListener('click', () => {
-      this.sound?.playUiClick();
-      this.setToolMode('demolish');
-      this.showToast('🔨 Chế độ Phá khối (chọn màu để quay lại Xây)');
-      this.setSettingsOpen(false);
-    });
-    this.el.btnUndo?.addEventListener('click', () => {
-      this.sound?.playUiClick();
-      if (this.store.undo()) this.showToast('↩️ Đã hoàn tác');
-    });
+    bindMode(this.el.btnModeAuto, 'auto', '🏠 Chế độ Xây Nhà (tự nối mái ngói)');
+    bindMode(this.el.btnModeWall, 'wall', '🧱 Chế độ Xây Tường thành (không mái)');
+    bindMode(this.el.btnModeDemolish, 'demolish', '🔨 Chế độ Phá khối (chọn màu để quay lại Xây)');
+    this.el.btnUndo?.addEventListener('click', () => { this.sound?.playUiClick(); if (this.store.undo()) this.showToast('↩️ Đã hoàn tác'); });
 
     this.el.slotBtns?.forEach((btn, idx) => {
       btn?.addEventListener('click', () => {
         this.sound?.playUiClick();
-        if (this.store.getSlot() === idx) return;
+        const wasPreview = Boolean(this.store.isPreview?.());
+        const prevSlot = this.store.getSlot();
+        if (!wasPreview && prevSlot === idx) return;
         const hadData = this.store.switchSlot(idx);
         if (!hadData) this.mesher.resetToStarter({ recordUndo: false });
         this._syncSlots();
-        this.showToast(`🏝️ Đã chuyển sang Đảo ${idx + 1}`);
+        this.showToast(wasPreview && prevSlot === idx ? `↩️ Đã trở về Đảo ${idx + 1} đã lưu` : `🏝️ Đã chuyển sang Đảo ${idx + 1}`);
       });
     });
 
     this._onKeyDown = (e) => {
-      if (e.key === 'Escape' && this.state.settingsOpen) {
-        this.setSettingsOpen(false);
-      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '1') {
+      const isUndo = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key?.toLowerCase() === 'z';
+      if (this._isPhotoMode()) {
+        if (isUndo) e.preventDefault();
+        return;
+      }
+      const tag = e.target?.tagName;
+      const typing = tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable || (tag === 'INPUT' && e.target.type !== 'range');
+      if (e.key === 'Escape') {
+        if (this.state.helpOpen) this.setHelpOpen(false, true);
+        else if (this.state.settingsOpen) this.setSettingsOpen(false, true);
+        else if (this.el.onboardingPill && !this.el.onboardingPill.classList.contains('hidden')) {
+          this.el.btnDismissOnboarding?.click();
+        }
+      } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?') {
+        e.preventDefault();
+        this.sound?.playUiClick();
+        this.setHelpOpen(!this.state.helpOpen, true);
+      } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '1') {
         this.setToolMode('auto');
         this.showToast('🏠 Chế độ Xây Nhà');
-      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '2') {
+      } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '2') {
         this.setToolMode('wall');
         this.showToast('🧱 Chế độ Xây Tường');
-      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+      } else if (isUndo) {
         e.preventDefault();
         if (this.store.undo()) {
           this.sound?.playUiClick();
@@ -184,10 +178,46 @@ export class HudUI {
     window.addEventListener('keydown', this._onKeyDown);
   }
 
-  setSettingsOpen(open) {
+  _isPhotoMode() {
+    return Boolean(this.engine?.scene?.userData?.photoMode || this.el.hudRoot?.classList.contains('photo-mode'));
+  }
+
+  _syncPanelState() {
+    this.el.hudRoot?.classList.toggle('has-panel-open', this.state.settingsOpen || this.state.helpOpen);
+  }
+
+  setSettingsOpen(open, restoreFocus = false) {
     this.state.settingsOpen = Boolean(open);
+    if (this.state.settingsOpen && this.state.helpOpen) this.setHelpOpen(false);
     this.el.settingsPanel?.classList.toggle('hidden', !this.state.settingsOpen);
     this.el.btnSettings?.setAttribute('aria-expanded', String(this.state.settingsOpen));
+    this._syncPanelState();
+    if (!this.state.settingsOpen && restoreFocus) this.el.btnSettings?.focus({ preventScroll: true });
+  }
+
+  setHelpOpen(open, manageFocus = false) {
+    this.state.helpOpen = Boolean(open);
+    if (this.state.helpOpen && this.state.settingsOpen) this.setSettingsOpen(false);
+    this.el.helpPanel?.classList.toggle('hidden', !this.state.helpOpen);
+    this.el.btnHelp?.setAttribute('aria-expanded', String(this.state.helpOpen));
+    this._syncPanelState();
+    if (manageFocus) {
+      const target = this.state.helpOpen ? this.el.helpPanel : this.el.btnHelp;
+      target?.focus({ preventScroll: true });
+    }
+  }
+
+  setHelpTab(tab, moveFocus = false) {
+    this.state.helpTab = tab === 'touch' ? 'touch' : 'mouse';
+    this.el.helpTabs?.forEach((btn) => {
+      const active = btn?.dataset.helpTab === this.state.helpTab;
+      btn?.setAttribute('aria-selected', String(active));
+      if (btn) btn.tabIndex = active ? 0 : -1;
+      if (active && moveFocus) btn?.focus({ preventScroll: true });
+    });
+    this.el.helpPanes?.forEach((pane, idx) => {
+      pane?.classList.toggle('hidden', (idx === 0 ? 'mouse' : 'touch') !== this.state.helpTab);
+    });
   }
 
   _syncAll() {
@@ -197,6 +227,8 @@ export class HudUI {
     this._syncToolMode();
     this._syncSlots();
     this.setSettingsOpen(false);
+    this.setHelpOpen(false);
+    this.setHelpTab(this.state.helpTab);
     this.applyTimeOfDay(this.environment.getTimeOfDay());
     if (this.el.statInfo) this.el.statInfo.textContent = `Khối: ${this.store.size}`;
   }
@@ -214,7 +246,8 @@ export class HudUI {
 
   _syncSlots() {
     const active = this.store.getSlot();
-    this.el.slotBtns?.forEach((btn, idx) => btn?.classList.toggle('active', idx === active));
+    const preview = Boolean(this.store.isPreview?.());
+    this.el.slotBtns?.forEach((btn, idx) => btn?.classList.toggle('active', !preview && idx === active));
   }
 
   _syncToolMode() {
@@ -255,6 +288,7 @@ export class HudUI {
     this._unsubQuality?.();
     this._unsubIdle?.();
     this._unsubMesher?.();
+    this._unsubPreview?.();
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('pointerdown', this._onDocPointerDown);
     if (this._toastTimer) clearTimeout(this._toastTimer);

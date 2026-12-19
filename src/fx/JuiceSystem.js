@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createSoftGlowCanvas } from '../textures/DetailTextures.js';
 
 const BOUNCE_DURATION = 0.26;
 const MAX_DUST = 96;
@@ -37,7 +38,7 @@ export class JuiceSystem {
   _initDustPool() {
     this._dustGeo = new THREE.IcosahedronGeometry(0.18, 1);
     this._dustMat = new THREE.MeshStandardMaterial({
-      color: '#fffbf2',
+      color: '#fbf4e4',
       roughness: 0.92,
       metalness: 0.0,
       flatShading: false
@@ -83,9 +84,12 @@ export class JuiceSystem {
 
     this._fireflyGeo = new THREE.BufferGeometry();
     this._fireflyGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const glowCanvas = createSoftGlowCanvas('#fffbe0', 'rgba(255,216,86,0.58)', 'rgba(255,175,30,0)');
+    this._fireflyTex = glowCanvas ? new THREE.CanvasTexture(glowCanvas) : null;
     this._fireflyMat = new THREE.PointsMaterial({
       color: '#ffdf5d',
-      size: 0.28,
+      map: this._fireflyTex,
+      size: 0.54,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -249,6 +253,7 @@ export class JuiceSystem {
     this._dustGeo.dispose();
     this._dustMat.dispose();
     this._fireflyGeo.dispose();
+    this._fireflyTex?.dispose();
     this._fireflyMat.dispose();
     this._bounces.clear();
     this._windmillRotors = [];

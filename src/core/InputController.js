@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CELL, ISLAND_RADIUS, LEVEL_H, WATER_LEVEL, cellCenterXZ, isBuildableCell, worldToGridXZ } from './constants.js';
+import { CELL, ISLAND_RADIUS, LEVEL_H, WATER_LEVEL, cellCenterXZ } from './constants.js';
+import { resolveSceneHit } from './RaycastResolver.js';
 
 const LONG_PRESS_MS = 380;
 const RING_CIRC = 144.5;
-const UP = new THREE.Vector3(0, 1, 0);
+const PHOTO_MODE_EVENT = 'citadel:photo-mode';
 const PLANE_N = new THREE.Vector3(0, 0, 1);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 
@@ -13,11 +14,8 @@ function createSoftRingTexture() {
   canvas.width = canvas.height = 128;
   const ctx = canvas.getContext('2d');
   const g = ctx.createRadialGradient(64, 64, 18, 64, 64, 60);
-  g.addColorStop(0.0, 'rgba(255,248,225,0.08)');
-  g.addColorStop(0.55, 'rgba(255,244,204,0.34)');
-  g.addColorStop(0.76, 'rgba(255,250,230,0.88)');
-  g.addColorStop(0.88, 'rgba(255,244,204,0.25)');
-  g.addColorStop(1.0, 'rgba(255,244,204,0)');
+  [[0, 'rgba(255,248,225,0.08)'], [0.55, 'rgba(255,244,204,0.34)'], [0.76, 'rgba(255,250,230,0.88)'],
+    [0.88, 'rgba(255,244,204,0.25)'], [1, 'rgba(255,244,204,0)']].forEach(([s, c]) => g.addColorStop(s, c));
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(canvas);
@@ -33,6 +31,8 @@ export class InputController {
     this.engine = engine;
     this.terrainMesh = options.terrainMesh;
     this.getBlockMeshes = options.getBlockMeshes || (() => []);
+    this.getDecorMeshes = options.getDecorMeshes || (() => []);
+    this.isDemolishMode = options.isDemolishMode || (() => false);
     this.getTerrainHeight = options.getTerrainHeight;
     this.onTap = options.onTap || (() => {});
     this.onLongPress = options.onLongPress || (() => {});
@@ -42,10 +42,8 @@ export class InputController {
     this.domElement = engine.renderer.domElement;
 
     this.controls = new OrbitControls(engine.camera, this.domElement);
-    Object.assign(this.controls, {
-      enableDamping: true, dampingFactor: 0.085, rotateSpeed: 0.48, zoomSpeed: 0.58, panSpeed: 0.55,
-      minDistance: 6.5, maxDistance: 58, maxPolarAngle: Math.PI * 0.47, enablePan: true, screenSpacePanning: false
-    });
+    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.085, rotateSpeed: 0.48, zoomSpeed: 0.58, panSpeed: 0.55,
+      minDistance: 6.5, maxDistance: 58, maxPolarAngle: Math.PI * 0.47, enablePan: true, screenSpacePanning: false });
     this.controls.target.set(0, 1.5, 0);
 
     this._raycaster = new THREE.Raycaster();
@@ -55,22 +53,16 @@ export class InputController {
     this._tmpVec = new THREE.Vector3();
 
     this._ghostTex = createSoftRingTexture();
-    this._ghostMat = new THREE.MeshBasicMaterial({
-      map: this._ghostTex, color: '#fff4cc', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide
-    });
+    this._ghostMat = new THREE.MeshBasicMaterial({ map: this._ghostTex, color: '#fff4cc', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
     this._ghostGeo = new THREE.PlaneGeometry(CELL * 0.96, CELL * 0.96);
-    this.ghostMesh = new THREE.Mesh(this._ghostGeo, this._ghostMat);
-    this.ghostMesh.visible = false;
-    this.ghostMesh.renderOrder = 2;
+    this.ghostMesh = Object.assign(new THREE.Mesh(this._ghostGeo, this._ghostMat), { name: 'ghost-preview', visible: false, renderOrder: 2 });
+    this.ghostMesh.userData.isGhostPreview = true;
     engine.scene.add(this.ghostMesh);
 
     Object.assign(this, {
-      _ghostTargetPos: new THREE.Vector3(),
-      _ghostTargetQuat: new THREE.Quaternion(),
-      _ghostMoving: false,
-      _activePointers: new Set(),
-      _ps: null,
-      _lpTimer: null
+      interactionLocked: Boolean(options.interactionLocked || engine.scene?.userData?.photoMode),
+      _ghostTargetPos: new THREE.Vector3(), _ghostTargetQuat: new THREE.Quaternion(),
+      _ghostMoving: false, _activePointers: new Set(), _ps: null, _lpTimer: null
     });
 
     this._ctrlHandlers = {
@@ -85,10 +77,27 @@ export class InputController {
       [window, 'pointermove', (e) => this._onMove(e)],
       [window, 'pointerup', (e) => this._onUp(e)],
       [window, 'pointercancel', (e) => this._onCancel(e)],
-      [this.domElement, 'contextmenu', (e) => e.preventDefault()]
+      [this.domElement, 'contextmenu', (e) => e.preventDefault()],
+      [this.domElement, PHOTO_MODE_EVENT, (e) => this.setInteractionLocked(Boolean(e?.detail?.active))]
     ];
     this._domHandlers.forEach(([t, ev, fn]) => t.addEventListener(ev, fn));
     this._unsubFrame = engine.onFrame((dt) => this._updateFrame(dt));
+  }
+
+  isInteractionLocked() { return this.interactionLocked; }
+  hideGhost() { this._updateGhost(null); }
+
+  setInteractionLocked(locked) {
+    this.interactionLocked = Boolean(locked);
+    if (this.interactionLocked) this._clearEditInteraction();
+  }
+
+  _clearEditInteraction() {
+    const hadLp = this._lpTimer !== null || Boolean(this._ps?.lpPending);
+    this._cancelLongPress();
+    this._ps = null;
+    this._updateGhost(null);
+    if (hadLp) this.engine.requestRender();
   }
 
   _updateFrame(dt) {
@@ -97,9 +106,7 @@ export class InputController {
     const ctrlChanged = this.controls.update();
     this._clampCameraAboveWater();
 
-    const camMoved =
-      ctrlChanged ||
-      this._prevCamPos.distanceToSquared(this.engine.camera.position) > 1e-7 ||
+    const camMoved = ctrlChanged || this._prevCamPos.distanceToSquared(this.engine.camera.position) > 1e-7 ||
       this._prevTarget.distanceToSquared(this.controls.target) > 1e-7;
 
     if (this._ghostMoving && this.ghostMesh.visible) {
@@ -130,36 +137,25 @@ export class InputController {
     if (this.engine.camera.position.y < WATER_LEVEL + 0.85) this.engine.camera.position.y = WATER_LEVEL + 0.85;
   }
 
-  _raycastAt(clientX, clientY) {
+  _raycastAt(clientX, clientY, forDemolish = false) {
     const rect = this.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
 
     this._ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this._raycaster.setFromCamera(this._ndc, this.engine.camera);
 
-    const blocks = this.getBlockMeshes();
-    const blockHits = blocks.length > 0 ? this._raycaster.intersectObjects(blocks, false) : [];
-    if (blockHits.length > 0) {
-      const h = blockHits[0];
-      const normal = (h.face ? h.face.normal.clone() : UP.clone()).transformDirection(h.object.matrixWorld).normalize();
-      return { type: 'block', mesh: h.object, point: h.point.clone(), normal, userData: h.object.userData };
-    }
-    const terrainHits = this.terrainMesh ? this._raycaster.intersectObject(this.terrainMesh, false) : [];
-    if (terrainHits.length > 0) {
-      const h = terrainHits[0];
-      const { gx, gz } = worldToGridXZ(h.point.x, h.point.z);
-      if (isBuildableCell(gx, gz)) return { type: 'terrain', gx, gz, point: h.point.clone(), normal: UP.clone() };
-    }
-    return null;
+    return resolveSceneHit({
+      raycaster: this._raycaster,
+      blocks: this.getBlockMeshes(),
+      decorMeshes: this.getDecorMeshes(),
+      terrainMesh: this.terrainMesh,
+      forDemolish
+    });
   }
 
   _updateGhost(hit, deleteTint = false) {
-    if (!hit) {
-      if (this.ghostMesh.visible) {
-        this.ghostMesh.visible = false;
-        this._ghostMoving = false;
-        this.engine.requestRender();
-      }
+    if (!hit || this.interactionLocked) {
+      if (this.ghostMesh.visible) { this.ghostMesh.visible = false; this._ghostMoving = false; this.engine.requestRender(); }
       return;
     }
     this._ghostMat.color.set(deleteTint ? '#fca5a5' : '#fff4cc');
@@ -176,11 +172,7 @@ export class InputController {
         hit.mesh.getWorldPosition(this._tmpVec);
       }
       const n = hit.normal;
-      this._ghostTargetPos.set(
-        this._tmpVec.x + n.x * (CELL * 0.48),
-        this._tmpVec.y + n.y * (LEVEL_H * 0.5 + 0.04),
-        this._tmpVec.z + n.z * (CELL * 0.48)
-      );
+      this._ghostTargetPos.set(this._tmpVec.x + n.x * (CELL * 0.48), this._tmpVec.y + n.y * (LEVEL_H * 0.5 + 0.04), this._tmpVec.z + n.z * (CELL * 0.48));
       this._ghostTargetQuat.setFromUnitVectors(PLANE_N, n);
     }
     if (!this.ghostMesh.visible) {
@@ -196,7 +188,7 @@ export class InputController {
 
   _startLongPress(clientX, clientY, hit) {
     this._cancelLongPress();
-    if (!this._ps) return;
+    if (!this._ps || this.interactionLocked) return;
     this._ps.lpPending = true;
     this._ps.downHit = hit;
     if (this.ringEl && this.progressEl) {
@@ -205,7 +197,7 @@ export class InputController {
     }
     this._lpTimer = window.setTimeout(() => {
       const ps = this._ps;
-      if (!ps || ps.moved || this._activePointers.size > 1) return;
+      if (!ps || this.interactionLocked || ps.moved || this._activePointers.size > 1) return;
       ps.lpDone = true;
       ps.lpPending = false;
       this._hideRing();
@@ -230,6 +222,7 @@ export class InputController {
 
   _onDown(e) {
     this._activePointers.add(e.pointerId);
+    if (this.interactionLocked) return this._clearEditInteraction();
     if (this._activePointers.size > 1) {
       this._cancelLongPress();
       this._ps = null;
@@ -237,16 +230,19 @@ export class InputController {
     }
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
 
-    const hit = this._raycastAt(e.clientX, e.clientY);
+    const isDem = this.isDemolishMode() || e.button === 2;
+    const hit = this._raycastAt(e.clientX, e.clientY, isDem);
+    const lpHit = isDem ? hit : this._raycastAt(e.clientX, e.clientY, true);
     this._ps = {
       id: e.pointerId, type: e.pointerType, button: e.button, x: e.clientX, y: e.clientY,
       downTime: performance.now(), moved: false, lpPending: false, lpDone: false, downHit: hit
     };
     this._updateGhost(hit, hit?.type === 'block');
-    if (hit?.type === 'block' && e.button !== 2) this._startLongPress(e.clientX, e.clientY, hit);
+    if (lpHit?.type === 'block' && e.button !== 2) this._startLongPress(e.clientX, e.clientY, lpHit);
   }
 
   _onMove(e) {
+    if (this.interactionLocked) return this._updateGhost(null);
     const ps = this._ps;
     if (ps && ps.id === e.pointerId) {
       const maxMove = ps.type === 'mouse' ? 6 : 10;
@@ -258,12 +254,14 @@ export class InputController {
       return;
     }
     if (e.pointerType === 'mouse' && this._activePointers.size === 0 && e.target === this.domElement) {
-      this._updateGhost(this._raycastAt(e.clientX, e.clientY), false);
+      const isDem = this.isDemolishMode();
+      this._updateGhost(this._raycastAt(e.clientX, e.clientY, isDem), isDem);
     }
   }
 
   _onUp(e) {
     this._activePointers.delete(e.pointerId);
+    if (this.interactionLocked) return this._clearEditInteraction();
     const ps = this._ps;
     if (!ps || ps.id !== e.pointerId) return;
     this._cancelLongPress();
@@ -272,9 +270,11 @@ export class InputController {
     const dist = Math.hypot(e.clientX - ps.x, e.clientY - ps.y), elapsed = performance.now() - ps.downTime;
     const isTouch = ps.type !== 'mouse';
     if (!ps.lpDone && !ps.moved && (isTouch ? dist < 10 && elapsed < 220 : dist < 6)) {
-      const hit = this._raycastAt(e.clientX, e.clientY);
-      if (hit) (!isTouch && ps.button === 2) ? (hit.type === 'block' && this.onRightClick(hit)) : this.onTap(hit);
-      this._updateGhost(isTouch ? null : this._raycastAt(e.clientX, e.clientY), false);
+      const isRight = !isTouch && ps.button === 2;
+      const isDem = isRight || this.isDemolishMode();
+      const hit = this._raycastAt(e.clientX, e.clientY, isDem);
+      if (hit) isRight ? (hit.type === 'block' && this.onRightClick(hit)) : this.onTap(hit);
+      this._updateGhost(isTouch ? null : this._raycastAt(e.clientX, e.clientY, this.isDemolishMode()), this.isDemolishMode());
     }
   }
 
@@ -290,8 +290,6 @@ export class InputController {
     this._domHandlers.forEach(([t, ev, fn]) => t.removeEventListener(ev, fn));
     this.controls.dispose();
     this.engine.scene.remove(this.ghostMesh);
-    this._ghostGeo.dispose();
-    this._ghostMat.dispose();
-    this._ghostTex.dispose();
+    this._ghostGeo.dispose(); this._ghostMat.dispose(); this._ghostTex.dispose();
   }
 }

@@ -12,7 +12,8 @@ import { AutoDecorations } from './world/AutoDecorations.js';
 import { JuiceSystem } from './fx/JuiceSystem.js';
 import { HudUI } from './io/HudUI.js';
 import { GlbStudio } from './io/GlbStudio.js';
-import { PhotoAndShare, tryLoadSharedUrl } from './io/PhotoAndShare.js';
+import { PhotoAndShare, tryLoadSharedUrl, clearSharedUrlHash } from './io/PhotoAndShare.js';
+import { SharePreviewUI } from './io/SharePreviewUI.js';
 
 function cardinalNormal(n) {
   const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
@@ -94,6 +95,8 @@ async function bootstrap() {
   const input = new InputController(engine, {
     terrainMesh: environment.getTerrainMesh(),
     getBlockMeshes: () => mesher.getHitMeshes(),
+    getDecorMeshes: () => mesher.getDecorPickMeshes(),
+    isDemolishMode: () => hud?.state?.toolMode === 'demolish',
     getTerrainHeight,
     longPressRingEl: document.getElementById('longpress-ring'),
     longPressProgressEl: document.getElementById('longpress-progress'),
@@ -131,10 +134,18 @@ async function bootstrap() {
   const loadedFromShare = tryLoadSharedUrl(store);
   if (loadedFromShare) {
     mesher._animateChanges = true;
-    hud.showToast('🏝️ Đã mở tòa thành được chia sẻ!');
+    hud.showToast('👁️ Đang xem bản chia sẻ (chưa lưu)!');
   } else {
     mesher.ensureStarterCitadel();
   }
+
+  const sharePreview = new SharePreviewUI({
+    store,
+    mesher,
+    sound,
+    onToast: (msg) => hud.showToast(msg),
+    onClearShareHash: () => clearSharedUrlHash()
+  });
 
   photoShare = new PhotoAndShare({
     engine,
@@ -155,7 +166,7 @@ async function bootstrap() {
   await new Promise((resolve) => window.requestAnimationFrame(resolve));
   hideLoadingScreen();
 
-  window.__citadel = { engine, assets, environment, qualityManager, materials, store, mesher, decorations, juice, sound, hud, studio, photoShare, input };
+  window.__citadel = { engine, assets, environment, qualityManager, materials, store, mesher, decorations, juice, sound, hud, studio, photoShare, sharePreview, input };
 }
 
 bootstrap();
